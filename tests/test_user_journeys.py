@@ -47,9 +47,10 @@ async def test_revision_explica_tarifa_descuento_neto_e_iva_en_espanol(monkeypat
     view = await review_service.build_review_view(ingestion_id, settings.allowed_users[0])
 
     assert view.can_approve is True
-    assert "tarifa 10€ − 10% → neto 9€/u" in view.text
-    assert "Base 90€ + IVA 9€ = TOTAL 99€" in view.text
-    assert "texto escrito a mano" in view.text
+    assert view.text.startswith("✅ <b>Todo cuadra</b>")          # el veredicto, lo primero
+    assert "10 kg × 9,00 (tarifa 10,00 −10 %) = 90,00" in view.text
+    assert "<b>99,00 €</b>  90,00 + IVA 10 %" in view.text
+    assert "Hay texto a mano" in view.text
     assert "handwritten_document" not in view.text
 
 
@@ -75,8 +76,10 @@ async def test_revision_con_desajuste_bloquea_confirmacion_y_da_comando(monkeypa
     view = await review_service.build_review_view(ingestion_id, settings.allowed_users[0])
 
     assert view.can_approve is False
-    assert "Cantidad × precio neto no coincide con el importe [línea 1]" in view.text
-    assert f"/corregir {ingestion_id[:8]} linea 1 importe VALOR_CORRECTO" in view.text
+    assert view.text.startswith("⚠️ <b>Falta 1 cosa</b>")
+    assert "Cantidad × precio neto no coincide con el importe (línea 1)" in view.text
+    # La acción es el botón «✏️ Corregir un dato»; ninguna frase de sintaxis.
+    assert "/corregir" not in view.text and "VALOR_CORRECTO" not in view.text
 
 
 @pytest.mark.asyncio
@@ -94,14 +97,14 @@ async def test_revision_incompleta_ofrece_reintento_o_manual_con_misma_foto(monk
     view = await review_service.build_review_view(ingestion_id, settings.allowed_users[0])
 
     assert view.can_approve is False
-    assert "Introducir a mano" in view.text
-    assert "misma foto" in view.text
+    assert view.text.startswith("🔴 <b>Necesita tus ojos</b>")
+    assert "No se detectaron productos" in view.text
 
     markup = bot._review_markup(view, ingestion_id)
     labels = [button.text for row in markup.inline_keyboard for button in row]
     assert "✍️ Introducir a mano" in labels
     assert "🚫 Rechazar" in labels
-    assert "✅ Confirmar definitivamente" not in labels
+    assert "✅ Confirmar" not in labels
 
 
 @pytest.mark.asyncio
@@ -114,7 +117,7 @@ async def test_revisar_y_corregir_comparten_todas_las_acciones(monkeypatch):
         probable_duplicate=True,
     )
     expected_labels = {
-        "✅ Confirmar definitivamente", "Es duplicado", "No es duplicado",
+        "✅ Confirmar", "Es el mismo", "Es otro",
         "✏️ Corregir un dato", "✍️ Introducir a mano", "🚫 Rechazar",
     }
 
@@ -329,12 +332,13 @@ async def test_foto_como_archivo_conserva_calidad_y_usa_intake(monkeypatch):
     context = SimpleNamespace(bot=SimpleNamespace(get_file=AsyncMock(return_value=downloaded)))
     intake = SimpleNamespace(duplicate=False, queue_position=1, ingestion_id="d" * 36, status="queued")
     monkeypatch.setattr(bot, "receive_image", AsyncMock(return_value=intake))
+    monkeypatch.setattr(bot, "_recordar_mensaje", AsyncMock())
     monkeypatch.setattr(manual_albaran, "flujo_activo", lambda _chat_id: False)
 
     await bot.handle_image_document(update, context)
 
     bot.receive_image.assert_awaited_once()
-    assert "Recibido y guardado" in update.message.reply_text.await_args.args[0]
+    assert "Recibido" in update.message.reply_text.await_args.args[0]
 
 
 @pytest.mark.asyncio
@@ -355,4 +359,4 @@ async def test_reenvio_fallido_ofrece_reintento_y_manual(monkeypatch):
 
     markup = update.message.reply_text.await_args.kwargs["reply_markup"]
     labels = [button.text for row in markup.inline_keyboard for button in row]
-    assert labels == ["🔄 Reintentar OCR", "✍️ Introducir a mano"]
+    assert labels == ["🔄 Reintentar", "✍️ Introducir a mano"]

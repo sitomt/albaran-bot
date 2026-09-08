@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import html
 import json
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -501,6 +502,187 @@ async def _owned_ingestion(ingestion_id: str, user_id: int) -> dict:
     return ingestion
 
 
+# ── El mensaje de revisión ───────────────────────────────────────────────────
+# Un solo esqueleto para todos los albaranes, siempre en el mismo orden:
+#
+#   1  VEREDICTO   icono + negrita, ≤ 5 palabras: ¿tengo que hacer algo?
+#   2  QUIÉN       proveedor · fecha · nº           (sin NIF, sin referencias)
+#   3  CUÁNTO      total en negrita · IVA · nº de líneas
+#   4  CUERPO      si ✅ → las líneas, para cotejar con el papel
+#                  si ⚠️/🔴 → el problema, en frases que se comprueban en la foto
+#   5  BOTONES     la acción ES el botón; ninguna frase que lo repita
+#
+# Antes el veredicto («Todo cuadra») aparecía en la línea 7, después de una
+# referencia técnica, el NIF y los totales; y como todo iba en texto plano, el
+# problema y el aviso irrelevante se veían idénticos. Si la persona solo lee la
+# primera línea, ahora ya sabe qué hacer.
+
+_MESES_CORTOS = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+
+# Bloqueantes que no tienen arreglo de un toque ni de un dato: hay que mirar la
+# foto o meterlo a mano. Son los que ponen el semáforo en rojo.
+_NECESITA_OJOS = {"extraction_incomplete", "lines_missing"}
+_LINEA_ILEGIBLE = {
+    "line_quantity_invalid", "line_price_invalid", "line_amount_invalid",
+    "line_description_missing",
+}
+
+# Avisos que no bloquean, en su versión corta. Se funden en una sola línea ℹ️:
+# antes eran dos párrafos de tres líneas cada uno que nadie leía.
+_AVISO_CORTO = {
+    "totales_sumados_de_lineas": "Total sumado de las líneas (el papel no lo imprime).",
+    "handwritten_document": "Hay texto a mano: compáralo con la foto.",
+    "ocr_confidence_low": "Lectura poco nítida.",
+    "ocr_confidence_missing": "Lectura poco nítida.",
+    "line_amount_derived": "Importes calculados (no venían escritos).",
+    "line_price_derived": "Precio neto calculado con tarifa y descuento.",
+    "line_amount_adjusted": "Alguna cifra ajustada para cuadrar con lo impreso.",
+    "line_quantity_adjusted": "Alguna cifra ajustada para cuadrar con lo impreso.",
+    "line_price_adjusted": "Alguna cifra ajustada para cuadrar con lo impreso.",
+    "line_confidence_low": "Alguna línea se leyó con poca nitidez.",
+    "header_value_not_observed": "Alguna cifra del pie no aparece literal en la foto.",
+    "supplier_tax_id_invalid": "El NIF leído no es válido; no se guarda.",
+}
+
+
+def _h(valor: Any) -> str:
+    """Escapa para el modo HTML de Telegram. Todo lo que venga del papel pasa por aquí."""
+    return html.escape(str(valor if valor is not None else ""), quote=False)
+
+
+def fecha_humana(fecha_iso: str | None) -> str:
+    """«2026-09-02» → «2 sep 2026». La ISO es para máquinas."""
+    if not fecha_iso:
+        return "sin fecha"
+    try:
+        anio, mes, dia = (int(parte) for parte in str(fecha_iso).split("-"))
+        return f"{dia} {_MESES_CORTOS[mes - 1]} {anio}"
+    except (ValueError, IndexError):
+        return str(fecha_iso)
+
+
+def _dinero(valor: Any) -> str:
+    """Importe con miles y coma decimal: «1.000,14». Sin símbolo; lo pone quien llama."""
+    try:
+        return f"{float(valor):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _cantidad(valor: Any) -> str:
+    try:
+        numero = float(valor)
+    except (TypeError, ValueError):
+        return "—"
+    texto = f"{numero:.3f}".rstrip("0").rstrip(".")
+    return texto.replace(".", ",")
+
+
+def _linea_compacta(numero: int, linea: dict[str, Any]) -> str:
+    """«1 · Pollos 1ª — 15,4 kg × 2,75 = 42,35». Lo justo para cotejar con el papel."""
+    nombre = _h(linea.get("descripcion_limpia") or "Producto sin nombre")
+    unidad = _h(linea.get("unidad") or "ud")
+    precio = _dinero(linea.get("precio_unitario"))
+    # Con descuento, el precio que se ve en el papel es la tarifa: se enseña
+    # entre paréntesis para que la comparación con la foto no despiste.
+    tarifa = (linea.get("valores_observados") or {}).get("precio_tarifa")
+    descuento = linea.get("descuento_pct")
+    if tarifa not in (None, "") and descuento not in (None, "", 0, 0.0):
+        precio += f" (tarifa {_dinero(tarifa)} −{_cantidad(descuento)} %)"
+    return (
+        f"{numero} · {nombre} — {_cantidad(linea.get('cantidad'))} {unidad} × "
+        f"{precio} = {_dinero(linea.get('importe_neto'))}"
+    )
+
+
+def _linea_cuanto(header: dict[str, Any], n_lineas: int) -> str:
+    """«<b>463,10 €</b>  421,00 + IVA 10 % · 2 líneas»."""
+    total = header.get("total")
+    iva = header.get("total_iva")
+    base = header.get("base_imponible")
+    partes = []
+    if iva:
+        tramos = header.get("detalle_iva") or []
+        tipo = None
+        if len(tramos) == 1 and tramos[0].get("tipo") is not None:
+            tipo = tramos[0]["tipo"]
+        elif base:
+            tipo = round(float(iva) / float(base) * 100, 1)
+        if tipo is not None and float(tipo) in _TIPOS_QUE_EXISTEN:
+            etiqueta = f"IVA {_cantidad(tipo)} %"
+        else:
+            etiqueta = f"IVA {_dinero(iva)}"      # el tipo leído no existe: mejor el importe
+        partes.append(f"{_dinero(base)} + {etiqueta}")
+    else:
+        partes.append("sin IVA")
+    partes.append(f"{n_lineas} línea" + ("s" if n_lineas != 1 else ""))
+    total_texto = f"{_dinero(total)} €" if total is not None else "sin total"
+    return f"<b>{total_texto}</b>  {' · '.join(partes)}"
+
+
+def _veredicto(hard_reasons: set[str], n_problemas: int, probable_duplicate: bool) -> tuple[str, str]:
+    """(icono, texto en negrita). El semáforo de tres colores."""
+    if not hard_reasons and not probable_duplicate:
+        return "✅", "Todo cuadra"
+    lineas_ilegibles = len(hard_reasons & _LINEA_ILEGIBLE)
+    if hard_reasons & _NECESITA_OJOS or lineas_ilegibles >= 2:
+        return "🔴", "Necesita tus ojos"
+    n = max(n_problemas, 1)
+    return "⚠️", "Falta 1 cosa" if n == 1 else f"Faltan {n} cosas"
+
+
+def _explicaciones(reviews: list[dict], hard_reasons: set[str], candidate: dict[str, Any]) -> list[str]:
+    """Una frase por problema, sin repetir y sin volcar JSON. Solo lo que bloquea."""
+    cuadre = arbitrar_con_el_total_impreso(candidate, reviews)
+    corregidas = _lineas_corregidas_a_mano(candidate)
+    frases: list[str] = []
+    # Una línea con precio E importe ilegibles es UN problema, no dos.
+    por_linea: dict[str, list[str]] = {}
+    for item in reviews:
+        reason = str(item.get("reason_code") or "")
+        if reason in _LINEA_ILEGIBLE and reason in hard_reasons and str(item.get("entity_key") or "").isdigit():
+            por_linea.setdefault(str(item["entity_key"]), []).append(reason)
+    for numero, motivos in por_linea.items():
+        if len(motivos) > 1:
+            que = {"line_quantity_invalid": "cantidad", "line_price_invalid": "precio",
+                   "line_amount_invalid": "importe", "line_description_missing": "nombre"}
+            faltan = [que[m] for m in motivos if m in que]
+            frases.append(f"La línea {numero} no tiene {' ni '.join(faltan)} legibles")
+    for item in reviews:
+        reason = str(item.get("reason_code") or "")
+        if reason not in hard_reasons:
+            continue
+        if reason in _LINEA_ILEGIBLE and len(por_linea.get(str(item.get("entity_key")), [])) > 1:
+            continue
+        frase = (
+            _explicacion_del_cuadre(item, cuadre)
+            or _explicacion_descuadre(item, corregidas)
+            or _explicacion_de_iva(item, candidate)
+        )
+        if not frase:
+            etiqueta = REASON_LABELS.get(reason, reason)
+            if item.get("entity_type") == "line" and item.get("entity_key"):
+                if item.get("field_name") == "detalle_iva":
+                    etiqueta += f" (tramo de IVA {item['entity_key']})"
+                else:
+                    etiqueta += f" (línea {item['entity_key']})"
+            frase = etiqueta
+        frase = _h(frase) if "<" not in frase else frase
+        if frase not in frases:
+            frases.append(frase)
+    return frases
+
+
+def _avisos_cortos(reviews: list[dict]) -> str | None:
+    """Los avisos que no bloquean, fundidos en una línea. None si no hay ninguno."""
+    vistos: list[str] = []
+    for item in reviews:
+        corto = _AVISO_CORTO.get(str(item.get("reason_code") or ""))
+        if corto and corto not in vistos:
+            vistos.append(corto)
+    return " ".join(vistos[:3]) if vistos else None
+
+
 async def build_review_view(ingestion_id: str, user_id: int) -> ReviewView:
     ingestion = await _owned_ingestion(ingestion_id, user_id)
     candidate, artifact_id = await load_candidate(ingestion_id)
@@ -509,145 +691,65 @@ async def build_review_view(ingestion_id: str, user_id: int) -> ReviewView:
     lines = candidate["lines"]
     reasons = {str(item.get("reason_code")) for item in reviews}
     hard_reasons = reasons - WARNING_REASONS - {"probable_duplicate"}
-    can_approve = not hard_reasons and "probable_duplicate" not in reasons
-    text = [
-        f"Revisión {ingestion_id[:8]}",
-        f"{header.get('proveedor_nombre') or 'Proveedor desconocido'} | {header.get('fecha') or 'sin fecha'}",
-        f"Nº {header.get('numero_albaran') or '—'}",
-        _tax_id_summary(header),
-        _resumen_importes(header),
-    ]
-    if can_approve and reviews:
-        text.extend(["", "✅ Todo cuadra, no tienes que corregir nada."])
-    text.extend(["", "Líneas:"])
-    # Con avisos de por medio, detallamos solo las líneas señaladas y resumimos el resto
-    # para no obligar a releer todo el albarán buscando cuál es la que falla.
-    line_issue_indices = {
-        int(item["entity_key"])
-        for item in reviews
-        if item.get("entity_type") == "line" and item.get("field_name") != "detalle_iva"
-        and str(item.get("entity_key") or "").isdigit()
-    }
-    compact_lines = len(lines) > 3 and bool(line_issue_indices)
-    for index, line in enumerate(lines, start=1):
-        if compact_lines and index not in line_issue_indices:
-            text.append(
-                f"{index}. {line.get('descripcion_limpia') or 'Producto sin nombre'} "
-                f"— {_number(line.get('importe_neto'))}€ ✓"
-            )
+    probable = "probable_duplicate" in reasons
+    can_approve = not hard_reasons and not probable
+
+    problemas = _explicaciones(reviews, hard_reasons, candidate) if hard_reasons else []
+    if probable:
+        problemas.insert(0, "Se parece mucho a un albarán que ya tienes guardado: compáralos.")
+    icono, veredicto = _veredicto(hard_reasons, len(problemas), probable)
+
+    # 1 · veredicto  2 · quién  3 · cuánto
+    quien = " · ".join(parte for parte in (
+        _h(header.get("proveedor_nombre") or "Proveedor desconocido"),
+        fecha_humana(header.get("fecha")),
+        f"nº {_h(header['numero_albaran'])}" if header.get("numero_albaran") else "",
+    ) if parte)
+    text = [f"{icono} <b>{veredicto}</b>", quien, _linea_cuanto(header, len(lines)), ""]
+
+    # 4 · cuerpo
+    if can_approve:
+        # Es el momento de cotejar con el papel: las líneas completas, y nada más.
+        text.extend(_linea_compacta(i, linea) for i, linea in enumerate(lines, start=1))
+        aviso = _avisos_cortos(reviews)
+        if aviso:
+            text.extend(["", f"ℹ️ {aviso}"])
+    else:
+        if len(problemas) == 1:
+            text.append(problemas[0])
         else:
-            text.append(_line_summary(index, line))
-    notas = notas_informativas(lines)
-    if notas:
-        text.extend(["", *notas])
+            text.extend(f"{i} · {frase}" for i, frase in enumerate(problemas, start=1))
+        # Solo las líneas señaladas; el resto se resume en un contador.
+        senaladas = {
+            int(item["entity_key"]) for item in reviews
+            if item.get("entity_type") == "line" and item.get("field_name") != "detalle_iva"
+            and str(item.get("entity_key") or "").isdigit()
+            and str(item.get("reason_code")) in hard_reasons
+        }
+        if senaladas:
+            text.append("")
+            text.extend(_linea_compacta(i, lines[i - 1]) for i in sorted(senaladas) if i <= len(lines))
+            resto = len(lines) - len(senaladas)
+            if resto > 0:
+                text.append(f"y {resto} línea{'s' if resto != 1 else ''} más ✓")
+
     preguntas = preguntas_de_identidad(reviews, lines, header)
     if preguntas:
         text.append("")
         for q in preguntas:
             text.append(
-                f"❓ La línea {q['line_no']} ({q['nombre']}) parece el mismo producto que "
-                f"«{q['nombre_ficha']}», que ya le compras a {q['proveedor']}. "
-                "¿Es el mismo? Responde con los botones."
+                f"❓ Línea {q['line_no']} «{_h(q['nombre'])}»: ¿es lo mismo que "
+                f"«{_h(q['nombre_ficha'])}», que ya le compras a {_h(q['proveedor'])}?"
             )
-    vat_details = header.get("detalle_iva") or []
-    if vat_details:
-        text.extend(["", "IVA:"])
-        for detail in vat_details:
-            text.append(
-                f"• {_number(detail.get('tipo'))}% sobre {_number(detail.get('base'))}€ "
-                f"= {_number(detail.get('cuota'))}€"
-            )
-    if hard_reasons:
-        # Aquí sí hace falta que la persona corrija algo: mantenemos el detalle
-        # técnico (reason_code, observado/propuesto) porque sirve para localizar
-        # el campo exacto a corregir con /corregir.
-        cuadre = arbitrar_con_el_total_impreso(candidate, reviews)
-        text.extend(["", "⚠️ Hay diferencias que impiden confirmar:"])
-        # Varias reglas pueden mirar el mismo error desde ángulos distintos y
-        # compartir explicación; repetirla palabra por palabra hace pensar que
-        # son problemas distintos.
-        ya_dicho: set[str] = set()
-        for item in reviews[:12]:
-            if str(item.get("reason_code")) not in hard_reasons:
-                continue
-            explicacion = (
-                _explicacion_del_cuadre(item, cuadre)
-                or _explicacion_descuadre(item, _lineas_corregidas_a_mano(candidate))
-                or _explicacion_de_iva(item, candidate)
-            )
-            if explicacion:
-                if explicacion not in ya_dicho:
-                    ya_dicho.add(explicacion)
-                    text.append(f"• {explicacion}")
-                continue
-            detail = ""
-            observed = item.get("observed_value")
-            calculated = item.get("calculated_value")
-            if observed is not None or calculated is not None:
-                observed_text = json.dumps(observed, ensure_ascii=False, default=str)[:80]
-                calculated_text = json.dumps(calculated, ensure_ascii=False, default=str)[:80]
-                detail = f": observado {observed_text} → propuesto {calculated_text}"
-            reason = str(item.get("reason_code") or "")
-            location = ""
-            if item.get("entity_type") == "line" and item.get("entity_key"):
-                # Los avisos de IVA reutilizan "entity_type=line" con el índice del
-                # tramo, no de un producto: etiquetarlo como "línea N" confundiría
-                # con la línea de producto N.
-                if item.get("field_name") == "detalle_iva":
-                    location = f" [tramo IVA {item['entity_key']}]"
-                else:
-                    location = f" [línea {item['entity_key']}]"
-            text.append(f"• {REASON_LABELS.get(reason, reason)}{location}{detail}")
-        if len(reviews) > 12:
-            text.append(f"• y {len(reviews) - 12} comprobaciones más")
-        # El encabezado de arriba ya dice que no se puede confirmar; repetirlo aquí
-        # solo añadía alarma. Y si hay un botón que lo arregla de un toque, el
-        # comando con su sintaxis sobra: se ofrece solo como alternativa escrita.
-        atajos = _acciones_para(reviews, candidate)
-        hint = _correction_hint(ingestion_id[:8], reviews, hard_reasons)
-        if atajos:
-            botones = " o ".join(f"«{texto}»" for texto, _ in atajos)
-            text.extend(["", f"Puedes resolverlo con el botón {botones} de abajo."])
-            if hint:
-                text.append(f"O a mano: {hint}")
-        elif hint:
-            # El comando exacto queda como alternativa para quien lo prefiera,
-            # pero lo primero que se lee es el botón: nadie debería tener que
-            # aprenderse un nombre de campo para arreglar una cifra mal leída.
-            text.extend([
-                "",
-                "Pulsa «✏️ Corregir un dato» y elige qué está mal; el bot te "
-                "pregunta y tú respondes solo con el dato.",
-                f"O a mano: {hint}",
-            ])
-        if hard_reasons & _NON_EDITABLE_REASONS or not hint:
-            text.append(
-                "Si faltan líneas o la foto no se entiende, reintenta el OCR o usa "
-                "«Introducir a mano»; se conservará esta misma foto."
-            )
-    elif reviews:
-        # Sin nada que corregir: nada de reason_code ni JSON crudo — solo frases
-        # humanas de lo que el bot calculó por su cuenta y por qué no es un problema.
-        friendly = _friendly_warning_sentences(reviews, lines)
-        if friendly:
-            text.extend([
-                "",
-                "Antes de guardarlo, esto es lo que hemos calculado nosotros mismos "
-                "en vez de leerlo directo en la foto (no afecta al resultado):",
-            ])
-            text.extend(f"• {sentence}" for sentence in friendly)
-        text.extend([
-            "",
-            "Comprueba que el total coincide con la foto y pulsa «✅ Confirmar definitivamente».",
-        ])
+
+    text.extend(["", f"<code>ref {ingestion_id[:8]}</code>"])
     return ReviewView(
         ingestion_id, "\n".join(text), can_approve,
-        probable_duplicate="probable_duplicate" in reasons,
+        probable_duplicate=probable,
         candidate_artifact_id=artifact_id, candidate=candidate,
         open_reviews=reviews,
         identity_questions=preguntas,
     )
-
 
 async def approve_all(
     ingestion_id: str, user_id: int, *, expected_artifact_prefix: str | None = None,
@@ -823,13 +925,13 @@ def _recalcular_linea(linea: dict[str, Any], campo: str) -> str | None:
         if importe is None or abs(nuevo - importe) > 0.005:
             linea["importe_neto"] = nuevo
             linea.setdefault("valores_calculados", {})["importe_resuelto"] = nuevo
-            return f"el importe pasa de {_euros(importe)} a {_euros(nuevo)}"
+            return f"importe {_number(importe)} → {_number(nuevo)}"
     if campo == "importe_neto" and cantidad and importe is not None:
         nuevo = round(importe / cantidad, 4)
         if precio is None or abs(nuevo - precio) > 0.0005:
             linea["precio_unitario"] = nuevo
             linea.setdefault("valores_calculados", {})["precio_neto_resuelto"] = nuevo
-            return f"el precio pasa a {_number(nuevo, 4)}€/u"
+            return f"el precio pasa a {_number(nuevo, 4)}"
     return None
 
 
@@ -927,7 +1029,7 @@ def _tramo_unico_desde_la_cabecera(candidate: dict[str, Any]) -> str | None:
     ):
         return None
     header["detalle_iva"] = [{"tipo": tipo, "base": round(base, 2), "cuota": round(iva, 2)}]
-    return f"el tramo de IVA se rehace: {_number(tipo)}% sobre {_euros(base)} = {_euros(iva)}"
+    return f"IVA rehecho: {_number(tipo)} % sobre {_number(base)} = {_number(iva)}"
 
 
 def _base_sigue_a_las_lineas(candidate: dict[str, Any]) -> str | None:
@@ -954,7 +1056,7 @@ def _base_sigue_a_las_lineas(candidate: dict[str, Any]) -> str | None:
         "rule": "la-linea-corregida-manda-sobre-la-base-leida",
         "previous": anterior, "accepted": suma,
     }
-    return f"la base pasa de {_euros(anterior)} a {_euros(suma)}"
+    return f"base {_number(anterior)} → {_number(suma)}"
 
 
 def _resolver_con_lo_corregido(candidate: dict[str, Any]) -> list[str]:
@@ -986,7 +1088,7 @@ def _ajustar_total_a_base_mas_iva(candidate: dict[str, Any]) -> str | None:
     if _decimal(header.get("total")) == total:
         return None
     header["total"] = total
-    return f"el total pasa a {_euros(total)}"
+    return f"total → {_number(total)}"
 
 
 def _recalcular_totales_derivados(candidate: dict[str, Any]) -> str | None:
@@ -1006,12 +1108,17 @@ def _recalcular_totales_derivados(candidate: dict[str, Any]) -> str | None:
     base = round(sum(importes), 2)
     iva = _decimal(header.get("total_iva"))
     total = round(base + iva, 2) if iva is not None else base
-    if base == _decimal(header.get("base_imponible")) and total == _decimal(header.get("total")):
+    base_cambia = base != _decimal(header.get("base_imponible"))
+    total_cambia = total != _decimal(header.get("total"))
+    if not base_cambia and not total_cambia:
         return None
     header["base_imponible"] = base
     header["total"] = total
     decision.update({"base_calculada": base, "total_calculado": total})
-    return f"la base y el total pasan a {_euros(base)} y {_euros(total)}"
+    # Solo se nombra lo que de verdad ha cambiado en este paso.
+    if base_cambia and total_cambia:
+        return f"base y total → {_number(total)}" if base == total else f"base → {_number(base)} · total → {_number(total)}"
+    return f"total → {_number(total)}" if total_cambia else f"base → {_number(base)}"
 
 
 def _igualar_base_y_total_sin_iva(
@@ -1030,7 +1137,7 @@ def _igualar_base_y_total_sin_iva(
     if header.get(otro) != anterior:
         return None
     header[otro] = header[campo]
-    return f"base y total quedan igualados en {_euros(header[campo])}"
+    return f"base y total igualados en {_number(header[campo])}"
 
 
 def _euros(valor: Any) -> str:
@@ -1088,7 +1195,10 @@ def _formatear_valor(valor: Any) -> str:
         return "vacío"
     if isinstance(valor, (int, float)):
         return _number(valor, 4)
-    return str(valor)
+    texto = str(valor)
+    if len(texto) == 10 and texto[4] == "-" and texto[7] == "-":
+        return fecha_humana(texto)
+    return texto
 
 
 def _linea_numero(candidate: dict[str, Any], numero: int) -> dict[str, Any] | None:
@@ -1324,8 +1434,8 @@ def _acciones_para(reviews: list[dict], candidate: dict[str, Any]) -> list[tuple
     cuadre = arbitrar_con_el_total_impreso(candidate, reviews)
     if cuadre:
         acciones.append((
-            f"✅ Cuadrar: {_number(cuadre['base'])} + {cuadre['etiqueta']} "
-            f"= {_number(cuadre['total'])}",
+            f"✅ Cuadrar: {_dinero(cuadre['base'])} + {cuadre['etiqueta']} "
+            f"= {_dinero(cuadre['total'])}",
             "cuadrar",
         ))
     if (
@@ -1485,7 +1595,7 @@ def _set_correction(candidate: dict[str, Any], args: list[str], user_id: int) ->
     resumen = f"{label}: {_formatear_valor(previous)} → {_formatear_valor(value)}"
     resumen = resumen[0].upper() + resumen[1:]
     if consecuencias:
-        resumen += f" ({'; '.join(consecuencias)})"
+        resumen += f"  ({' · '.join(consecuencias)})"
     return resumen
 
 
@@ -1511,7 +1621,41 @@ async def correct_candidate(reference: str, user_id: int, correction_args: list[
     candidate, _ = await load_candidate(ingestion_id)
     revised = copy.deepcopy(candidate)
     changed_label = _set_correction(revised, correction_args, user_id)
+    return await _publicar_candidato(ingestion, revised, changed_label, user_id)
 
+
+async def deshacer_ultima_correccion(reference: str, user_id: int) -> ReviewView:
+    """Vuelve a la versión anterior del candidato.
+
+    Pulsar «Es de hoy» cuando no era de hoy, o teclear 15,4 donde iba 15,9, no
+    tenía vuelta: había que corregir otra vez a mano. Como cada cambio ya se
+    guarda como versión nueva y ninguna se borra, deshacer es recuperar la
+    anterior — y queda auditado como un cambio más, no como un borrado.
+    """
+    ingestion = await db.buscar_ingestion_por_referencia(reference, user_id)
+    if not ingestion:
+        raise ValueError("Referencia no encontrada o ambigua")
+    if str(ingestion.get("status")) in _ESTADOS_CERRADOS:
+        raise ValueError("Ese albarán ya está cerrado; no se puede deshacer nada")
+    versiones = await db.listar_candidatos(ingestion["id"])
+    actual_id = str((ingestion.get("metadata") or {}).get("candidate_artifact_id") or "")
+    anteriores = [v for v in versiones if str(v.get("id")) != actual_id]
+    # Solo cuenta lo que hay ANTES de la versión actual: las posteriores serían
+    # versiones que ya se deshicieron.
+    actual = next((v for v in versiones if str(v.get("id")) == actual_id), None)
+    if actual is not None:
+        anteriores = [v for v in anteriores if int(v.get("attempt") or 0) < int(actual.get("attempt") or 0)]
+    if not anteriores:
+        raise ValueError("No hay ninguna corrección que deshacer")
+    previa = copy.deepcopy(anteriores[0]["payload"])
+    return await _publicar_candidato(ingestion, previa, "↩️ Deshecho el último cambio", user_id)
+
+
+async def _publicar_candidato(
+    ingestion: dict[str, Any], revised: dict[str, Any], changed_label: str, user_id: int,
+) -> ReviewView:
+    """Guarda una versión nueva del candidato, la revalida y devuelve la revisión."""
+    ingestion_id = ingestion["id"]
     combined = {**revised["header"], "lineas": revised["lines"]}
     classification = (ingestion.get("metadata") or {}).get("classification") or {}
     report = validate_candidate(

@@ -30,7 +30,7 @@ from . import manual_albaran
 from .query_engine import consultar
 from .queue_manager import start_durable_workers
 from .conversation_history import agregar_turno, obtener_historial, limpiar_historial
-from . import review_service
+from . import pantallas, review_service
 from .intake_service import receive_image
 from .review_service import (
     acciones_sugeridas,
@@ -40,6 +40,7 @@ from .review_service import (
     campos_de_cabecera,
     campos_de_linea,
     correct_candidate,
+    deshacer_ultima_correccion,
     lineas_corregibles,
     pregunta_de_correccion,
     reject_ingestion,
@@ -579,7 +580,7 @@ async def cmd_manual(update: Update, context: CallbackContext) -> None:
             return
     else:
         texto = await manual_albaran.iniciar(chat_id, update.effective_user.id)
-    await update.message.reply_text(texto)
+    await update.message.reply_text(texto, reply_markup=_teclado_manual(chat_id))
 
 
 async def cmd_cancelar(update: Update, context: CallbackContext) -> None:
@@ -614,83 +615,22 @@ async def cmd_corregir(update: Update, context: CallbackContext) -> None:
 
 
 def _review_markup(view, ingestion_id: str) -> InlineKeyboardMarkup:
-    version = str(getattr(view, "candidate_artifact_id", ""))[:12]
-    suffix = f":{version}" if version else ""
-    buttons = []
-    if view.can_approve:
-        buttons.append([InlineKeyboardButton(
-            "✅ Confirmar definitivamente",
-            callback_data=f"rv:approve:{ingestion_id}{suffix}"
-        )])
-    if view.probable_duplicate:
-        buttons.append([
-            InlineKeyboardButton(
-                "Es duplicado", callback_data=f"rv:duplicate:{ingestion_id}{suffix}"
-            ),
-            InlineKeyboardButton(
-                "No es duplicado", callback_data=f"rv:notdup:{ingestion_id}{suffix}"
-            ),
-        ])
-    # Productos que parecen repetidos: un sí/no por línea. Telegram limita el
-    # callback a 64 bytes, así que van referencias cortas (8 caracteres).
-    for q in getattr(view, "identity_questions", [])[:6]:
-        ref = str(q.get("review_id") or "")[:8]
-        if not ref:
-            continue
-        buttons.append([
-            InlineKeyboardButton(
-                f"L{q['line_no']}: sí, es el mismo",
-                callback_data=f"rv:same:{ingestion_id[:8]}:{ref}",
-            ),
-            InlineKeyboardButton(
-                f"L{q['line_no']}: no, es otro",
-                callback_data=f"rv:other:{ingestion_id[:8]}:{ref}",
-            ),
-        ])
-    # Arreglos de un toque para lo que bloquea: evitan que la persona tenga que
-    # deducir el campo y teclear un /corregir con la sintaxis correcta.
-    sugeridas = acciones_sugeridas(view)
-    if sugeridas:
-        buttons.append([
-            InlineKeyboardButton(texto, callback_data=f"fix:{accion}:{ingestion_id}")
-            for texto, accion in sugeridas[:2]
-        ])
-    # Tras corregir a mano, el dato que casi seguro sigue mal tiene su propio
-    # botón: llegar a él por el menú es repetir tres toques ya conocidos.
-    for texto, destino in atajos_de_correccion(view):
-        buttons.append([InlineKeyboardButton(
-            texto, callback_data=f"ed:go:{ingestion_id[:8]}:{'|'.join(destino)}"
-        )])
-    buttons.extend([
-        [InlineKeyboardButton(
-            "✏️ Corregir un dato", callback_data=f"ed:menu:{ingestion_id[:8]}"
-        )],
-        [InlineKeyboardButton(
-            "✍️ Introducir a mano", callback_data=f"manual:start:{ingestion_id}"
-        )],
-        [InlineKeyboardButton(
-            "🚫 Rechazar", callback_data=f"rv:reject:{ingestion_id}{suffix}"
-        )],
-    ])
-    return InlineKeyboardMarkup(buttons)
+    return pantallas.teclado_revision(view, ingestion_id)
 
 
 def _split_telegram_text(text: str, limit: int = 3800) -> list[str]:
-    """Pagina sin cortar líneas silenciosamente ni superar el límite de Telegram."""
-    pages: list[str] = []
-    current = ""
-    for line in text.splitlines() or [""]:
-        chunks = [line[index:index + limit] for index in range(0, len(line), limit)] or [""]
-        for chunk in chunks:
-            candidate = f"{current}\n{chunk}" if current else chunk
-            if len(candidate) > limit:
-                pages.append(current)
-                current = chunk
-            else:
-                current = candidate
-    if current or not pages:
-        pages.append(current)
-    return pages
+    return pantallas.paginar(text, limit)
+
+
+def _teclado_manual(chat_id: int) -> InlineKeyboardMarkup | None:
+    """Los botones del paso actual de la entrada manual, si los hay."""
+    filas = manual_albaran.teclado(chat_id)
+    if not filas:
+        return None
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(texto, callback_data=f"mn:{accion}") for texto, accion in fila]
+        for fila in filas
+    ])
 
 
 async def _send_review_original(bot, chat_id: int, ingestion_id: str) -> None:
@@ -719,20 +659,23 @@ async def _reply_review_command(update, context, view, ingestion_id: str) -> Non
     pages = _split_telegram_text(view.text)
     for index, page in enumerate(pages):
         await update.message.reply_text(
-            page,
+            page, parse_mode=pantallas.PARSE_MODE,
             reply_markup=_review_markup(view, ingestion_id) if index == len(pages) - 1 else None,
         )
 
 
-async def _send_review_callback(context, chat_id: int, view, ingestion_id: str) -> None:
-    await _send_review_original(context.bot, chat_id, ingestion_id)
-    pages = _split_telegram_text(view.text)
-    for index, page in enumerate(pages):
-        await context.bot.send_message(
-            chat_id=chat_id,
-            text=page,
-            reply_markup=_review_markup(view, ingestion_id) if index == len(pages) - 1 else None,
-        )
+async def _send_review_callback(
+    context, chat_id: int, view, ingestion_id: str, *,
+    editar: int | None = None, cabecera: str | None = None, deshacer: bool = False,
+) -> None:
+    """Pinta la revisión. Si se le da un `editar`, reescribe ese mensaje en vez
+    de mandar otro: un albarán es un solo mensaje que evoluciona en el chat."""
+    if editar is None:
+        await _send_review_original(context.bot, chat_id, ingestion_id)
+    await pantallas.mostrar_revision(
+        context.bot, chat_id, view, ingestion_id,
+        editar_message_id=editar, cabecera=cabecera, deshacer=deshacer,
+    )
 
 
 # ── Corrección guiada de un dato suelto ──────────────────────────────────────
@@ -812,13 +755,14 @@ async def _manejar_correccion_guiada(update: Update, context: CallbackContext, d
             filas.append([InlineKeyboardButton(
                 "📄 Fecha, nº, proveedor, totales", callback_data=f"ed:h:{referencia}"
             )])
-            filas.append([InlineKeyboardButton("✖️ Dejarlo como está", callback_data=f"ed:x:{referencia}")])
+            filas.append([InlineKeyboardButton("← Volver a la revisión", callback_data=f"ed:x:{referencia}")])
             await query.edit_message_text(
                 "¿Qué dato está mal?", reply_markup=InlineKeyboardMarkup(filas)
             )
             return
 
         if accion == "l":
+            _CORRECCIONES_EN_CURSO.pop(chat_id, None)
             numero = int(partes[3])
             await query.edit_message_text(
                 f"{titulo_de_linea(view, numero)}\n\n¿Qué corrijo?",
@@ -829,6 +773,7 @@ async def _manejar_correccion_guiada(update: Update, context: CallbackContext, d
             return
 
         if accion == "h":
+            _CORRECCIONES_EN_CURSO.pop(chat_id, None)
             await query.edit_message_text(
                 "¿Qué corrijo?",
                 reply_markup=_teclado_de_correccion(
@@ -843,16 +788,21 @@ async def _manejar_correccion_guiada(update: Update, context: CallbackContext, d
                 "ingestion_id": ingestion["id"], "referencia": referencia,
                 "destino": destino, "desde": datetime.now(timezone.utc),
             }
+            # «← Volver» devuelve al selector de campo sin dejar la pregunta armada.
+            volver = (
+                f"ed:l:{referencia}:{destino[1]}" if destino[0] == "linea" else f"ed:h:{referencia}"
+            )
             await query.edit_message_text(
-                pregunta_de_correccion(view, destino)
-                + "\n\n(o escribe «cancelar» para dejarlo)"
+                pregunta_de_correccion(view, destino),
+                reply_markup=pantallas.teclado_volver(volver),
             )
             return
 
         if accion == "x":
             _CORRECCIONES_EN_CURSO.pop(chat_id, None)
-            await query.edit_message_text("Vale, no toco nada. Te dejo la revisión debajo.")
-            await _send_review_callback(context, chat_id, view, ingestion["id"])
+            await _send_review_callback(
+                context, chat_id, view, ingestion["id"], editar=query.message.message_id
+            )
             return
     except Exception as exc:
         logger.error("Corrección guiada fallida (%s): %s", data, exc, exc_info=True)
@@ -890,11 +840,12 @@ async def _aplicar_correccion_guiada(update: Update, context: CallbackContext, t
         await update.message.reply_text("No pude aplicar esa corrección.")
         return
     _CORRECCIONES_EN_CURSO.pop(chat_id, None)
-    # Se dice qué ha cambiado y qué ha arrastrado el cambio. "Corregido" a secas
-    # obliga a releer el albarán entero para comprobar que se tocó lo que se
-    # quería, y deja invisible el importe que se recalculó solo.
-    await update.message.reply_text(f"✅ {view.ultimo_cambio or 'Corregido'}")
-    await _send_review_callback(context, chat_id, view, view.ingestion_id)
+    # Lo primero que se lee es qué ha cambiado y qué ha arrastrado el cambio;
+    # debajo, la revisión ya actualizada, con «↩️ Deshacer» por si no era eso.
+    await _send_review_callback(
+        context, chat_id, view, view.ingestion_id,
+        cabecera=f"✅ {pantallas._h(view.ultimo_cambio or 'Corregido')}", deshacer=True,
+    )
 
 
 async def handle_callback(update: Update, context: CallbackContext) -> None:
@@ -923,13 +874,18 @@ async def handle_callback(update: Update, context: CallbackContext) -> None:
             text = await manual_albaran.iniciar_desde_ingestion(
                 chat_id, update.effective_user.id, ingestion_id
             )
-            await query.edit_message_text(text)
+            await query.edit_message_text(text, reply_markup=_teclado_manual(chat_id))
         except Exception as exc:
             logger.error("No se pudo iniciar el modo manual: %s", exc, exc_info=True)
             await context.bot.send_message(chat_id=chat_id, text="No pude abrir ese documento en modo manual.")
         return
     if query.data and query.data.startswith("ed:"):
         await _manejar_correccion_guiada(update, context, query.data)
+        return
+    if query.data and query.data.startswith("mn:"):
+        # Un botón de la entrada manual vale lo mismo que escribir el texto.
+        respuesta = await manual_albaran.manejar_accion(chat_id, query.data.split(":", 1)[1])
+        await query.edit_message_text(respuesta, reply_markup=_teclado_manual(chat_id))
         return
 
     if query.data and query.data.startswith("fix:"):
@@ -942,11 +898,21 @@ async def handle_callback(update: Update, context: CallbackContext) -> None:
                 args = ["cargo"]
             elif accion == "cuadrar":
                 args = ["cuadrar"]
+            elif accion == "undo":
+                args = None
             else:
                 raise ValueError("Acción no reconocida")
-            view = await correct_candidate(ingestion_id[:8], user_id, args)
-            await query.edit_message_text("Aplicado. Te dejo la revisión actualizada debajo.")
-            await _send_review_callback(context, chat_id, view, ingestion_id)
+            if args is None:
+                view = await deshacer_ultima_correccion(ingestion_id[:8], user_id)
+                cabecera = "↩️ Deshecho el último cambio"
+            else:
+                view = await correct_candidate(ingestion_id[:8], user_id, args)
+                cabecera = f"✅ {pantallas._h(view.ultimo_cambio or 'Aplicado')}"
+            # El mismo mensaje se reescribe con el resultado: no se apilan.
+            await _send_review_callback(
+                context, chat_id, view, ingestion_id,
+                editar=query.message.message_id, cabecera=cabecera, deshacer=args is not None,
+            )
         except Exception as exc:
             logger.error("No se pudo aplicar el arreglo rápido: %s", exc, exc_info=True)
             await context.bot.send_message(
@@ -957,9 +923,12 @@ async def handle_callback(update: Update, context: CallbackContext) -> None:
         ingestion_id = query.data.split(":", 2)[2]
         ok = await db.reintentar_ingestion_fallida(ingestion_id, update.effective_user.id)
         await query.edit_message_text(
-            f"Documento puesto de nuevo en cola. Referencia: {ingestion_id[:8]}"
-            if ok else "Ese documento ya no está disponible para reintentar."
+            pantallas.texto_recibido() if ok else "Ese documento ya no está disponible para reintentar.",
+            parse_mode=pantallas.PARSE_MODE,
         )
+        if ok:
+            # El reintento reescribirá este mismo mensaje al terminar.
+            await _recordar_mensaje(ingestion_id, query.message.message_id)
         return
     if query.data and query.data.startswith("rv:"):
         try:
@@ -971,34 +940,39 @@ async def handle_callback(update: Update, context: CallbackContext) -> None:
             user_id = update.effective_user.id
             if action == "open":
                 view = await build_review_view(ingestion_id, user_id)
-                await query.edit_message_text(f"Revisión {ingestion_id[:8]} abierta debajo.")
-                await _send_review_callback(context, chat_id, view, ingestion_id)
+                await _send_review_callback(
+                    context, chat_id, view, ingestion_id, editar=query.message.message_id
+                )
             elif action == "approve":
                 if not expected_artifact:
                     view = await build_review_view(ingestion_id, user_id)
-                    await query.edit_message_text("La revisión cambió; usa los botones nuevos de abajo.")
-                    await _send_review_callback(context, chat_id, view, ingestion_id)
+                    await _send_review_callback(
+                        context, chat_id, view, ingestion_id, editar=query.message.message_id,
+                        cabecera="La revisión había cambiado; esta es la actual.",
+                    )
                     return
-                result = await approve_all(
-                    ingestion_id, user_id, expected_artifact_prefix=expected_artifact
-                )
+                view = await build_review_view(ingestion_id, user_id)
+                await approve_all(ingestion_id, user_id, expected_artifact_prefix=expected_artifact)
+                header = view.candidate.get("header") or {}
                 await query.edit_message_text(
-                    f"✅ Albarán confirmado. Referencia: {str(result.get('albaran_id'))[:8]}"
+                    pantallas.texto_guardado(header.get("proveedor_nombre"), header.get("total")),
+                    parse_mode=pantallas.PARSE_MODE,
                 )
             elif action in {"reject", "duplicate"}:
                 if not expected_artifact:
                     view = await build_review_view(ingestion_id, user_id)
-                    await query.edit_message_text(
-                        "Abre la revisión actual antes de rechazar el documento."
+                    await _send_review_callback(
+                        context, chat_id, view, ingestion_id, editar=query.message.message_id,
+                        cabecera="Esta es la revisión actual; rechaza desde aquí si quieres.",
                     )
-                    await _send_review_callback(context, chat_id, view, ingestion_id)
                     return
                 await reject_ingestion(
                     ingestion_id, user_id, as_duplicate=action == "duplicate",
                     expected_artifact_prefix=expected_artifact,
                 )
                 await query.edit_message_text(
-                    "Documento marcado como duplicado." if action == "duplicate" else "Documento rechazado."
+                    pantallas.texto_rechazado(duplicado=action == "duplicate"),
+                    parse_mode=pantallas.PARSE_MODE,
                 )
             elif action in {"same", "other"}:
                 ingestion = await db.buscar_ingestion_por_referencia(ingestion_id, user_id)
@@ -1007,8 +981,10 @@ async def handle_callback(update: Update, context: CallbackContext) -> None:
                 view = await review_service.decidir_identidad(
                     ingestion["id"], user_id, expected_artifact, es_mismo=action == "same",
                 )
-                await query.edit_message_text(view.ultimo_cambio or "Anotado.")
-                await _send_review_callback(context, chat_id, view, ingestion["id"])
+                await _send_review_callback(
+                    context, chat_id, view, ingestion["id"], editar=query.message.message_id,
+                    cabecera=f"✅ {pantallas._h(view.ultimo_cambio or 'Anotado')}",
+                )
             elif action == "notdup":
                 view = await build_review_view(ingestion_id, user_id)
                 if not expected_artifact or not view.candidate_artifact_id.startswith(
@@ -1025,8 +1001,10 @@ async def handle_callback(update: Update, context: CallbackContext) -> None:
                         resolved_by=f"telegram_user:{user_id}", note="Confirmado como documento nuevo",
                     )
                 view = await build_review_view(ingestion_id, user_id)
-                await query.edit_message_text("Marcado como documento nuevo. Revisión actualizada debajo.")
-                await _send_review_callback(context, chat_id, view, ingestion_id)
+                await _send_review_callback(
+                    context, chat_id, view, ingestion_id, editar=query.message.message_id,
+                    cabecera="✅ Anotado como documento nuevo",
+                )
         except Exception as exc:
             logger.error("Error en revisión durable: %s", exc, exc_info=True)
             await context.bot.send_message(
@@ -1065,43 +1043,42 @@ async def _handle_image_file(
         )
         if intake.duplicate:
             markup = None
-            guidance = ""
             if intake.status == "failed":
-                markup = InlineKeyboardMarkup([
-                    [InlineKeyboardButton(
-                        "🔄 Reintentar OCR", callback_data=f"job:retry:{intake.ingestion_id}"
-                    )],
-                    [InlineKeyboardButton(
-                        "✍️ Introducir a mano", callback_data=f"manual:start:{intake.ingestion_id}"
-                    )],
-                ])
-                guidance = " Puedes reintentarla o introducirla a mano."
+                markup = pantallas.teclado_fallo(intake.ingestion_id)
             elif intake.status == "rejected":
-                markup = InlineKeyboardMarkup([[
-                    InlineKeyboardButton(
-                        "✍️ Introducir a mano", callback_data=f"manual:start:{intake.ingestion_id}"
-                    )
-                ]])
-                guidance = " Puedes reutilizar la foto para introducirla a mano."
+                markup = pantallas.teclado_no_es_albaran(intake.ingestion_id)
+            elif intake.status in {"needs_review", "extracted"}:
+                markup = InlineKeyboardMarkup([[InlineKeyboardButton(
+                    "Ver ese albarán", callback_data=f"rv:open:{intake.ingestion_id}"
+                )]])
             await update.message.reply_text(
-                f"Esta imagen ya estaba recibida ({intake.status}). "
-                f"Referencia: {intake.ingestion_id[:8]}.{guidance}",
-                reply_markup=markup,
-            )
-        elif intake.queue_position <= 1:
-            await update.message.reply_text(
-                f"Recibido y guardado de forma segura. Procesando… Referencia: {intake.ingestion_id[:8]}"
+                pantallas.texto_foto_repetida(intake.status, intake.ingestion_id[:8]),
+                reply_markup=markup, parse_mode=pantallas.PARSE_MODE,
             )
         else:
-            await update.message.reply_text(
-                f"Recibido y guardado de forma segura. Posición aproximada: {intake.queue_position}. "
-                f"Referencia: {intake.ingestion_id[:8]}"
+            # Este mensaje se editará en sitio hasta convertirse en la revisión:
+            # un albarán, un mensaje.
+            acuse = await update.message.reply_text(
+                pantallas.texto_recibido(intake.queue_position), parse_mode=pantallas.PARSE_MODE,
             )
+            await _recordar_mensaje(intake.ingestion_id, getattr(acuse, "message_id", None))
     except ValueError as e:
         await update.message.reply_text(str(e))
     except Exception as e:
         logger.error("Error recibiendo la imagen: %s", e, exc_info=True)
         await update.message.reply_text("No pude guardar la imagen. Inténtalo de nuevo.")
+
+
+async def _recordar_mensaje(ingestion_id: str, message_id: int | None) -> None:
+    """Apunta qué mensaje del chat representa a esta ingesta, para editarlo luego."""
+    if not message_id:
+        return
+    try:
+        ingestion = await db.obtener_ingestion(ingestion_id)
+        metadata = {**((ingestion or {}).get("metadata") or {}), "telegram_message_id": int(message_id)}
+        await db.actualizar_ingestion(ingestion_id, metadata=metadata)
+    except Exception as exc:                 # no es crítico: como mucho se manda un mensaje nuevo
+        logger.info("No se pudo apuntar el mensaje de %s: %s", ingestion_id[:8], exc)
 
 
 async def handle_photo(update: Update, context: CallbackContext) -> None:
@@ -1151,7 +1128,7 @@ async def handle_text(update: Update, context: CallbackContext) -> None:
     # Entrada manual en curso: tiene prioridad sobre todo lo demás.
     if manual_albaran.flujo_activo(chat_id):
         respuesta = await manual_albaran.manejar_texto(chat_id, update.message.text)
-        await update.message.reply_text(respuesta)
+        await update.message.reply_text(respuesta, reply_markup=_teclado_manual(chat_id))
         return
 
     texto = update.message.text.strip()

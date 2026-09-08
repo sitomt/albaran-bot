@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from src import queue_manager
+from src import queue_manager, review_service
 from src.accounting_validation import ValidationReport
 from src.ingestion_service import (
     CandidateResult,
@@ -76,7 +76,10 @@ async def test_worker_deja_candidato_limpio_en_revision_sin_autoconfirmar(monkey
     monkeypatch.setattr(queue_manager, "process_ingestion", AsyncMock(return_value=_candidate(open_review_count=1)))
     confirm = AsyncMock()
     monkeypatch.setattr(queue_manager, "confirm_candidate", confirm)
-    monkeypatch.setattr(queue_manager, "format_candidate_summary", lambda _result: "Revisión requerida")
+    monkeypatch.setattr(
+        queue_manager, "build_review_view",
+        AsyncMock(return_value=review_service.ReviewView(job["ingestion_id"], "Revisión requerida", False, False)),
+    )
     telegram = SimpleNamespace(send_message=AsyncMock())
 
     with pytest.raises(asyncio.CancelledError):
@@ -87,7 +90,8 @@ async def test_worker_deja_candidato_limpio_en_revision_sin_autoconfirmar(monkey
     finalize_job.assert_awaited_once_with(
         job["id"], "worker-test", estado="completado", stage="needs_review",
     )
-    assert telegram.send_message.await_count == 2
+    # Un solo mensaje: la revisión completa, sin «Procesando» ni resumen intermedio.
+    assert telegram.send_message.await_count == 1
     assert telegram.send_message.await_args_list[-1].kwargs["text"] == "Revisión requerida"
 
 
@@ -146,7 +150,7 @@ async def test_worker_marca_failed_solo_ante_un_fallo_real_de_procesamiento(monk
     assert finalize_job.await_args.kwargs["stage"] == "failed"
     assert update_ingestion.await_args.kwargs["status"] == "failed"
     audit.assert_awaited_once()
-    assert "No pude procesar" in telegram.send_message.await_args_list[-1].kwargs["text"]
+    assert "No he podido procesarlo" in telegram.send_message.await_args_list[-1].kwargs["text"]
 
 
 @pytest.mark.asyncio
@@ -214,14 +218,16 @@ async def test_worker_vencido_no_sobrescribe_ni_notifica_resultado(monkeypatch):
         queue_manager, "process_ingestion",
         AsyncMock(return_value=_candidate(open_review_count=1)),
     )
-    monkeypatch.setattr(queue_manager, "format_candidate_summary", lambda _result: "No enviar")
+    pintar = AsyncMock()
+    monkeypatch.setattr(queue_manager, "build_review_view", pintar)
     telegram = SimpleNamespace(send_message=AsyncMock())
 
     with pytest.raises(asyncio.CancelledError):
         await queue_manager.durable_worker(telegram, "worker-test")
 
-    assert telegram.send_message.await_count == 1
-    assert "Procesando" in telegram.send_message.await_args.kwargs["text"]
+    # Perdido el lease, no se le cuenta nada a nadie: ni resumen ni revisión.
+    pintar.assert_not_awaited()
+    assert telegram.send_message.await_count == 0
 
 
 @pytest.mark.asyncio
@@ -257,7 +263,7 @@ async def test_rechazo_terminal_preserva_rejected_y_no_se_convierte_en_failed(mo
     )
     assert all(call.kwargs.get("status") != "failed" for call in update_ingestion.await_args_list)
     audit.assert_awaited_once()
-    assert "Documento rechazado" in telegram.send_message.await_args_list[-1].kwargs["text"]
+    assert "No parece un albarán" in telegram.send_message.await_args_list[-1].kwargs["text"]
 
 
 @pytest.mark.asyncio
@@ -344,7 +350,10 @@ async def test_reintento_no_repite_el_aviso_de_procesando(monkeypatch):
         queue_manager, "process_ingestion",
         AsyncMock(return_value=_candidate(open_review_count=1)),
     )
-    monkeypatch.setattr(queue_manager, "format_candidate_summary", lambda _r: "Revisión requerida")
+    monkeypatch.setattr(
+        queue_manager, "build_review_view",
+        AsyncMock(return_value=review_service.ReviewView(job["ingestion_id"], "Revisión requerida", False, False)),
+    )
     telegram = SimpleNamespace(send_message=AsyncMock())
 
     with pytest.raises(asyncio.CancelledError):

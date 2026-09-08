@@ -13,17 +13,44 @@ from typing import TYPE_CHECKING
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from . import supabase_client as db
+from . import pantallas
 from .ingestion_service import (
     TerminalDocumentRejected,
     confirm_candidate,
-    format_candidate_summary,
     process_ingestion,
 )
+from .review_service import build_review_view
 
 if TYPE_CHECKING:
     from telegram import Bot
 
 logger = logging.getLogger(__name__)
+
+
+async def _mensaje_de(ingestion_id: str) -> int | None:
+    """El mensaje del chat que representa a esta ingesta (el acuse de recibo)."""
+    try:
+        ingestion = await db.obtener_ingestion(ingestion_id)
+        valor = ((ingestion or {}).get("metadata") or {}).get("telegram_message_id")
+        return int(valor) if valor else None
+    except Exception:
+        return None
+
+
+async def _pintar(bot: "Bot", ingestion_id: str, chat_id: int, texto: str, markup=None) -> None:
+    """Reescribe el acuse de recibo con el resultado; si no puede, manda uno nuevo."""
+    message_id = await _mensaje_de(ingestion_id)
+    if message_id:
+        try:
+            await bot.edit_message_text(
+                chat_id=chat_id, message_id=message_id, text=texto,
+                reply_markup=markup, parse_mode=pantallas.PARSE_MODE,
+            )
+            return
+        except Exception as exc:
+            logger.info("No se pudo editar el acuse de %s: %s", ingestion_id[:8], exc)
+    await bot.send_message(chat_id=chat_id, text=texto, reply_markup=markup, parse_mode=pantallas.PARSE_MODE)
+
 
 _LEASE_SECONDS = 300
 _HEARTBEAT_INTERVAL_SECONDS = 90
@@ -154,12 +181,8 @@ async def durable_worker(bot: "Bot", worker_id: str) -> None:
             if not ingestion:
                 raise RuntimeError("ingesta durable no encontrada")
             chat_id = int(ingestion["telegram_chat_id"])
-            # Un aviso por documento, no por intento: los reintentos son ruido
-            # para quien mandó la foto y ya recibió el acuse de recibo.
-            if int(job.get("attempts") or 1) <= 1:
-                await bot.send_message(
-                    chat_id=chat_id, text=f"Procesando {ingestion_id[:8]}…"
-                )
+            # El acuse de recibo ya dice «leyendo el albarán…» y es el mensaje
+            # que se editará con el resultado: no hace falta otro «Procesando».
             result = await _process_with_lease_heartbeat(
                 ingestion_id=ingestion_id, attempt=int(job.get("attempts") or 1),
                 job_id=job["id"], worker_id=worker_id,
@@ -174,13 +197,11 @@ async def durable_worker(bot: "Bot", worker_id: str) -> None:
                 )
                 if not renewed:
                     raise LeaseLostError("El lease se perdió antes de la publicación")
-                published = await confirm_candidate(
-                    ingestion_id, actor_id=worker_id, actor_type="system"
-                )
-                await bot.send_message(
-                    chat_id=chat_id,
-                    text=("Albarán confirmado automáticamente. Referencia: "
-                          f"{str(published.get('albaran_id'))[:8]}"),
+                await confirm_candidate(ingestion_id, actor_id=worker_id, actor_type="system")
+                header = (result.candidate or {}).get("header") or {}
+                await _pintar(
+                    bot, ingestion_id, chat_id,
+                    pantallas.texto_guardado(header.get("proveedor_nombre"), header.get("total")),
                 )
             else:
                 finalized = await _finalize_owned_job(
@@ -188,17 +209,13 @@ async def durable_worker(bot: "Bot", worker_id: str) -> None:
                 )
                 if not finalized:
                     raise LeaseLostError("El lease se perdió antes de finalizar el job")
-                markup = InlineKeyboardMarkup([[
-                    InlineKeyboardButton(
-                        "✅ Revisar / confirmar", callback_data=f"rv:open:{ingestion_id}"
-                    ),
-                    InlineKeyboardButton(
-                        "🚫 Rechazar", callback_data=f"rv:reject:{ingestion_id}"
-                    ),
-                ]])
-                await bot.send_message(
-                    chat_id=chat_id, text=format_candidate_summary(result),
-                    reply_markup=markup,
+                # La revisión completa, directamente: antes había un resumen con
+                # un botón «Revisar» que solo servía para pedir la pantalla de
+                # verdad. Una pantalla menos que aprender.
+                view = await build_review_view(ingestion_id, int(ingestion.get("telegram_user_id") or 0))
+                await pantallas.mostrar_revision(
+                    bot, chat_id, view, ingestion_id,
+                    editar_message_id=await _mensaje_de(ingestion_id),
                 )
         except asyncio.CancelledError:
             raise
@@ -227,10 +244,9 @@ async def durable_worker(bot: "Bot", worker_id: str) -> None:
                 rejected = await db.obtener_ingestion(ingestion_id)
                 chat_id = int((rejected or {}).get("telegram_chat_id") or 0)
                 if chat_id:
-                    await bot.send_message(
-                        chat_id=chat_id,
-                        text=("Documento rechazado: no parece un albarán de proveedor. "
-                              f"Referencia: {str(ingestion_id)[:8]}."),
+                    await _pintar(
+                        bot, ingestion_id, chat_id, pantallas.texto_no_es_albaran(),
+                        pantallas.teclado_no_es_albaran(ingestion_id),
                     )
         except Exception as exc:
             logger.error("Fallo de worker durable %s: %s", worker_id, exc, exc_info=True)
@@ -280,20 +296,9 @@ async def durable_worker(bot: "Bot", worker_id: str) -> None:
                 failed = await db.obtener_ingestion(ingestion_id) if ingestion_id else None
                 chat_id = int((failed or {}).get("telegram_chat_id") or 0)
                 if chat_id and not retryable:
-                    markup = InlineKeyboardMarkup([
-                        [InlineKeyboardButton(
-                            "🔄 Reintentar OCR", callback_data=f"job:retry:{ingestion_id}"
-                        )],
-                        [InlineKeyboardButton(
-                            "✍️ Introducir a mano", callback_data=f"manual:start:{ingestion_id}"
-                        )],
-                    ])
-                    await bot.send_message(
-                        chat_id=chat_id,
-                        text=("No pude procesar el documento. Se conserva de forma segura. "
-                              f"Referencia: {str(ingestion_id)[:8]}. Puedes reintentarlo o "
-                              "registrarlo a mano usando la misma foto."),
-                        reply_markup=markup,
+                    await _pintar(
+                        bot, ingestion_id, chat_id, pantallas.texto_fallo_tecnico(),
+                        pantallas.teclado_fallo(ingestion_id),
                     )
             except Exception:
                 logger.exception("No se pudo notificar el fallo del job %s", job.get("id"))

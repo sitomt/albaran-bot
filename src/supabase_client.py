@@ -576,6 +576,21 @@ async def decidir_alias_producto(
     return _safe_data(res) or {}
 
 
+async def listar_candidatos(ingestion_id: str) -> list[dict]:
+    """Versiones del candidato de una ingesta, de la más reciente a la primera.
+
+    Cada corrección crea una versión nueva y ninguna se borra, así que deshacer
+    es simplemente volver a la anterior.
+    """
+    client = await get_client()
+    res = await client.table("extraction_artifacts").select(
+        "id, attempt, payload, complete"
+    ).eq("ingestion_id", ingestion_id).eq("artifact_type", "candidate").eq(
+        "complete", True
+    ).order("attempt", desc=True).order("creado_en", desc=True).limit(20).execute()
+    return _safe_data(res, many=True)
+
+
 async def buscar_artefacto_ocr_reutilizable(ingestion_id: str) -> dict | None:
     """Devuelve el OCR ya pagado de un intento anterior, si lo hay.
 

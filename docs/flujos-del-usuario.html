@@ -1,0 +1,672 @@
+<title>Mapa de flujos del bot</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --ground: #f2f3ef;
+    --surface: #ffffff;
+    --surface-2: #e9ebe4;
+    --ink: #1b1f1a;
+    --ink-2: #4d534a;
+    --muted: #7a8075;
+    --line: #d5d9d0;
+    --accent: #2f6fae;
+    --accent-ink: #ffffff;
+    --ok: #2e7d4f;
+    --ok-soft: #dff0e5;
+    --warn: #b0741a;
+    --warn-soft: #f7ebd2;
+    --stop: #b3402f;
+    --stop-soft: #f6dcd7;
+    --proposed: #7a4fb3;
+    --proposed-soft: #ebe2f7;
+    --shadow: 0 1px 2px rgba(20, 30, 20, .06), 0 6px 18px rgba(20, 30, 20, .06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #161916;
+      --surface: #212521;
+      --surface-2: #2b302b;
+      --ink: #e9ebe5;
+      --ink-2: #b9bfb3;
+      --muted: #8d948a;
+      --line: #383e38;
+      --accent: #7fb0e6;
+      --accent-ink: #0f1a26;
+      --ok: #6fc48f;
+      --ok-soft: #1d3326;
+      --warn: #e0a84a;
+      --warn-soft: #3a2d15;
+      --stop: #ec8070;
+      --stop-soft: #3d1f1a;
+      --proposed: #b797e8;
+      --proposed-soft: #2c2340;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.35);
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #161916;
+    --surface: #212521;
+    --surface-2: #2b302b;
+    --ink: #e9ebe5;
+    --ink-2: #b9bfb3;
+    --muted: #8d948a;
+    --line: #383e38;
+    --accent: #7fb0e6;
+    --accent-ink: #0f1a26;
+    --ok: #6fc48f;
+    --ok-soft: #1d3326;
+    --warn: #e0a84a;
+    --warn-soft: #3a2d15;
+    --stop: #ec8070;
+    --stop-soft: #3d1f1a;
+    --proposed: #b797e8;
+    --proposed-soft: #2c2340;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.35);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", "Segoe UI", Roboto, system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent); }
+
+  .page { max-width: 1240px; margin: 0 auto; padding: 40px 28px 80px; }
+
+  /* ── Cabecera ─────────────────────────────────────────── */
+  .masthead { display: grid; grid-template-columns: 1fr auto; gap: 24px 40px; align-items: end; margin-bottom: 20px; }
+  h1 {
+    font-family: "Bricolage Grotesque", "IBM Plex Sans", sans-serif;
+    font-weight: 700; font-size: clamp(30px, 4vw, 44px); line-height: 1.02;
+    letter-spacing: -.02em; margin: 0 0 10px; text-wrap: balance;
+  }
+  .lede { max-width: 62ch; margin: 0; color: var(--ink-2); font-size: 16px; }
+  .lede b { color: var(--ink); font-weight: 600; }
+
+  .semaforo { display: grid; gap: 8px; min-width: 300px; }
+  .sem {
+    display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: center;
+    padding: 8px 12px; border-radius: 8px; background: var(--surface); box-shadow: var(--shadow);
+    font-size: 14px;
+  }
+  .sem i { font-style: normal; font-size: 16px; text-align: center; }
+  .sem b { font-weight: 600; }
+  .sem span { color: var(--muted); font-size: 13px; }
+
+  .keylegend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 20px 0 42px; padding: 14px 16px;
+    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
+  .keylegend .key { font-size: 12px; }
+
+  /* ── Flujos ───────────────────────────────────────────── */
+  .flow { margin: 0 0 56px; }
+  .flow-h { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: baseline; margin-bottom: 6px; }
+  .flow-h .n {
+    font-family: "IBM Plex Mono", monospace; font-size: 12px; letter-spacing: .08em;
+    color: var(--muted); padding-top: 4px;
+  }
+  .flow-h h2 {
+    font-family: "Bricolage Grotesque", "IBM Plex Sans", sans-serif;
+    font-weight: 700; font-size: 24px; letter-spacing: -.01em; margin: 0; line-height: 1.15;
+  }
+  .flow-h p { grid-column: 2; margin: 2px 0 0; color: var(--ink-2); max-width: 70ch; font-size: 14.5px; }
+  .flow-h p b { font-weight: 600; color: var(--ink); }
+
+  .strip {
+    display: flex; align-items: flex-start; gap: 0;
+    overflow-x: auto; padding: 18px 4px 22px;
+    scrollbar-width: thin;
+  }
+
+  /* pantalla */
+  .screen {
+    flex: 0 0 272px; width: 272px;
+    display: grid; gap: 8px;
+  }
+  .screen-h { display: flex; align-items: baseline; gap: 8px; padding: 0 2px; }
+  .screen-h .id { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; color: var(--muted); letter-spacing: .06em; }
+  .screen-h .nm { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+  .tag {
+    margin-left: auto; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+    padding: 2px 7px; border-radius: 999px; background: var(--proposed-soft); color: var(--proposed);
+  }
+  .tag.dev { background: var(--surface-2); color: var(--muted); }
+
+  .bubble {
+    position: relative;
+    background: var(--surface); border-radius: 14px 14px 14px 4px;
+    padding: 12px 14px; box-shadow: var(--shadow);
+    font-size: 13.5px; line-height: 1.45;
+  }
+  .bubble p { margin: 0; }
+  .bubble p + p { margin-top: 5px; }
+  .bubble .verdict { font-weight: 600; font-size: 14.5px; }
+  .bubble .verdict.ok { color: var(--ok); }
+  .bubble .verdict.warn { color: var(--warn); }
+  .bubble .verdict.stop { color: var(--stop); }
+  .bubble .who { color: var(--ink-2); font-size: 12.5px; }
+  .bubble .money { font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 8px; }
+  .bubble .money small { font-weight: 400; color: var(--muted); }
+  .bubble .body { margin-top: 8px; }
+  .bubble .info { margin-top: 8px; color: var(--muted); font-size: 12.5px; }
+  .bubble .lines { margin-top: 8px; font-family: "IBM Plex Mono", monospace; font-size: 11.5px; color: var(--ink-2); white-space: pre; line-height: 1.55; }
+  .bubble .you {
+    margin: 8px -4px -2px; padding: 6px 10px; border-radius: 10px 10px 4px 10px;
+    background: var(--accent); color: var(--accent-ink); font-size: 12.5px;
+  }
+  .bubble .you::before { content: "tú · "; opacity: .7; }
+  .bubble .sys { color: var(--muted); font-size: 12.5px; font-style: italic; }
+
+  .keys { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 2px; }
+  .key {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; font-weight: 500; line-height: 1;
+    padding: 6px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface);
+    white-space: nowrap;
+  }
+  .key small { font-size: 10.5px; color: var(--muted); font-weight: 400; }
+  .key.go { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
+  .key.fix { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+  .key.out { border-color: var(--accent); color: var(--accent); }
+  .key.back { color: var(--muted); }
+  .key.stop { border-color: var(--stop); background: var(--stop-soft); color: var(--stop); }
+  .key.new { border-style: dashed; border-color: var(--proposed); color: var(--proposed); background: var(--proposed-soft); }
+
+  /* conector */
+  .via {
+    flex: 0 0 auto; align-self: flex-start; margin-top: 58px;
+    display: grid; justify-items: center; gap: 3px; width: 112px; padding: 0 6px;
+    font-size: 11px; color: var(--ink-2); text-align: center; line-height: 1.2;
+  }
+  .via svg { width: 100%; height: 16px; overflow: visible; color: var(--accent); }
+  .via.back svg { color: var(--muted); }
+  .via.back { color: var(--muted); }
+  .via .lbl { font-weight: 500; }
+  .via .lbl.new { color: var(--proposed); border: 1px dashed var(--proposed); border-radius: 6px; padding: 2px 6px; }
+
+  /* ramificación */
+  .branch { flex: 0 0 auto; align-self: stretch; display: grid; gap: 10px; margin-left: 8px; }
+  .branch .rama { display: flex; align-items: center; gap: 10px; }
+  .branch .rama .via { margin-top: 0; width: 96px; }
+  .goto {
+    flex: 0 0 auto; display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px;
+    border: 1px dashed var(--line); background: transparent; min-width: 190px;
+  }
+  .goto b { font-size: 13px; font-weight: 600; }
+  .goto span { font-size: 12px; color: var(--muted); }
+  .goto.ok b { color: var(--ok); } .goto.warn b { color: var(--warn); } .goto.stop b { color: var(--stop); }
+
+  /* nota */
+  .note {
+    margin: 4px 0 0; padding: 12px 16px; border-left: 3px solid var(--proposed);
+    background: var(--surface); border-radius: 0 10px 10px 0; font-size: 14px; color: var(--ink-2); max-width: 78ch;
+  }
+  .note b { color: var(--ink); font-weight: 600; }
+  .note.dev { border-left-color: var(--line); }
+
+  .end { flex: 0 0 200px; margin-top: 30px; display: grid; gap: 6px; padding: 12px 14px; border-radius: 10px;
+    background: var(--surface-2); font-size: 13px; }
+  .end b { font-weight: 600; }
+  .end span { color: var(--muted); font-size: 12.5px; }
+
+  .footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; max-width: 78ch; }
+
+  @media (max-width: 720px) {
+    .page { padding: 28px 16px 60px; }
+    .masthead { grid-template-columns: 1fr; }
+    .semaforo { min-width: 0; }
+  }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+
+<div class="page">
+  <header class="masthead">
+    <div>
+      <h1>Mapa de flujos del bot</h1>
+      <p class="lede">Todo lo que pasa desde que mandas la foto de un albarán hasta que queda guardado. Cada burbuja es una pantalla tal y como la manda el bot, <b>con los textos y botones que hay hoy en producción</b>; debajo, sus botones. La flecha entre dos pantallas dice qué botón te lleva de una a otra.</p>
+    </div>
+    <div class="semaforo" aria-label="Semáforo: lo primero que lees en cada pantalla">
+      <div class="sem"><i>✅</i><b>Todo cuadra</b><span>mirar y confirmar</span></div>
+      <div class="sem"><i>⚠️</i><b>Falta algo</b><span>hay un botón que lo arregla</span></div>
+      <div class="sem"><i>🔴</i><b>Necesita tus ojos</b><span>a mano, o rechazar</span></div>
+    </div>
+  </header>
+
+  <div class="keylegend">
+    <span class="key go">verde · sigue adelante</span>
+    <span class="key fix">ámbar · arregla algo de un toque</span>
+    <span class="key out">azul · abre otro flujo</span>
+    <span class="key back">gris · vuelve o cancela</span>
+    <span class="key stop">rojo · rechaza</span>
+    <span class="key new">violeta punteado · pendiente de decidir</span>
+  </div>
+
+  <!-- ─────────────────────────── 0 ─────────────────────────── -->
+  <section class="flow">
+    <div class="flow-h">
+      <span class="n">FLUJO 0</span>
+      <h2>Recepción</h2>
+      <p><b>Un solo mensaje que se va editando</b>: el acuse de recibo se convierte en la revisión al terminar. Antes eran tres mensajes seguidos («Recibido…», «Procesando…», el resumen) y un botón «Revisar» para pedir la pantalla de verdad.</p>
+    </div>
+    <div class="strip">
+      <article class="screen">
+        <div class="screen-h"><span class="id">0.1</span><span class="nm">Tu foto</span></div>
+        <div class="bubble"><p class="you">📷 (foto del albarán)</p></div>
+      </article>
+      <div class="via"><span class="lbl">al instante</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
+      <article class="screen">
+        <div class="screen-h"><span class="id">0.2</span><span class="nm">Recibido</span><span class="tag">se edita en sitio</span></div>
+        <div class="bubble">
+          <p>📥 <b>Recibido</b> · leyendo el albarán…</p>
+          <p class="sys">unos 20–40 segundos</p>
+        </div>
+      </article>
+      <div class="via"><span class="lbl">al terminar</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
+      <div class="branch">
+        <div class="rama"><div class="goto ok"><b>✅ Todo cuadra</b><span>→ flujo 1 · lo normal</span></div></div>
+        <div class="rama"><div class="goto warn"><b>⚠️ Falta algo</b><span>→ flujo 2 ó 3</span></div></div>
+        <div class="rama"><div class="goto stop"><b>🔴 Necesita tus ojos</b><span>→ flujo 5</span></div></div>
+        <div class="rama"><div class="goto"><b>❌ Algo ha fallado</b><span>→ flujo 7</span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────── 1 ─────────────────────────── -->
+  <section class="flow">
+    <div class="flow-h">
+      <span class="n">FLUJO 1</span>
+      <h2>✅ Todo cuadra</h2>
+      <p>El más frecuente. Dos toques como máximo: lees, confirmas. Las líneas se muestran completas <b>solo aquí</b>, porque es el momento de cotejarlas con el papel.</p>
+    </div>
+    <div class="strip">
+      <article class="screen">
+        <div class="screen-h"><span class="id">1.1</span><span class="nm">Resumen</span></div>
+        <div class="bubble">
+          <p class="verdict ok">✅ Todo cuadra</p>
+          <p class="who">Matadero INTESA · 2 sep 2026 · nº 0734079</p>
+          <p class="money">132,29 € <small>sin IVA · 4 líneas</small></p>
+          <p class="lines">1 · Pollos 1ª      15,4 kg × 2,75   42,35
+2 · Pechugas        3,2 kg × 5,70   18,24
+3 · Conejos         9,1 kg × 7,00   63,70
+4 · Sangre cocida    4 ud × 2,00     8,00</p>
+          <p class="info">ℹ️ Total sumado de las líneas (el papel no lo imprime). Hay texto a mano: compáralo con la foto.</p>
+          <p class="sys">ref 26e63c27</p>
+        </div>
+        <div class="keys">
+          <span class="key go">✅ Confirmar</span>
+          <span class="key out">✏️ Corregir un dato <small>→ 4</small></span>
+          <span class="key stop">🚫 Rechazar</span>
+        </div>
+      </article>
+      <div class="via"><span class="lbl">✅ Confirmar</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
+      <article class="screen">
+        <div class="screen-h"><span class="id">1.2</span><span class="nm">Guardado</span></div>
+        <div class="bubble">
+          <p class="verdict ok">✅ Guardado</p>
+          <p class="who">Matadero INTESA · 132,29 €</p>
+          <p class="info">Ya cuenta para las consultas.</p>
+        </div>
+        <div class="keys">
+          <span class="key new">↩️ Deshacer <small>pendiente: corregir tras guardar</small></span>
+        </div>
+      </article>
+      <div class="via"><span class="lbl">y ya está</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
+      <div class="end"><b>Fin</b><span>Corregir después de guardar sigue siendo <code>/anular</code> + volver a subir la foto. Es la única pieza pendiente de decidir.</span></div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────── 2 ─────────────────────────── -->
+  <section class="flow">
+    <div class="flow-h">
+      <span class="n">FLUJO 2</span>
+      <h2>⚠️ Falta una cosa</h2>
+      <p>El bot identifica el problema y <b>trae la solución hecha</b>. Un toque, y el mismo mensaje se reescribe ya en verde, con lo que ha cambiado encima y «↩️ Deshacer» por si no era eso. Cinco variantes del mismo flujo: cambia el texto y el botón, no el camino.</p>
+    </div>
+    <div class="strip">
+      <article class="screen">
+        <div class="screen-h"><span class="id">2.1</span><span class="nm">Falta la fecha</span></div>
+        <div class="bubble">
+          <p class="verdict warn">⚠️ Falta la fecha</p>
+          <p class="who">Matadero INTESA · nº 0734079 · 133,67 €</p>
+          <p class="body">El papel pone «de 6 de 202» y no se lee el año.</p>
+        </div>
+        <div class="keys">
+          <span class="key fix">📅 Es de hoy</span>
+          <span class="key out">✏️ Corregir un dato <small>→ 4</small></span>
+        </div>
+      </article>
+      <div class="via"><span class="lbl">📅 Es de hoy</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
+      <article class="screen">
+        <div class="screen-h"><span class="id">2.2</span><span class="nm">Mismo mensaje, reescrito</span><span class="tag">se edita en sitio</span></div>
+        <div class="bubble">
+          <p class="verdict ok">✅ Fecha: vacío → 8 sep 2026</p>
+          <p class="verdict ok" style="margin-top:8px">✅ Todo cuadra</p>
+          <p class="who">Matadero INTESA · 8 sep 2026 · nº 0734079</p>
+          <p class="money">133,67 € <small>sin IVA · 4 líneas</small></p>
+          <p class="lines">1 · Pollos 1ª — 15,9 kg × 2,75 = 43,73
+2 · Pechugas — 3,2 kg × 5,70 = 18,24
+…</p>
+        </div>
+        <div class="keys">
+          <span class="key go">✅ Confirmar</span>
+          <span class="key back">↩️ Deshacer</span>
+          <span class="key out">✏️ Corregir otro <small>→ 4</small></span>
+        </div>
+      </article>
+      <div class="via"><span class="lbl">✅ Confirmar</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
+      <div class="goto ok" style="margin-top:58px"><b>1.2 Guardado</b><span>mismo final que el flujo 1</span></div>
+    </div>
+    <div class="strip" style="padding-top:0">
+      <article class="screen">
+        <div class="screen-h"><span class="id">2.1b</span><span class="nm">Los totales no cuadran</span></div>
+        <div class="bubble">
+          <p class="verdict warn">⚠️ Los totales no cuadran</p>
+          <p class="who">Mariscos Juanín · nº 2251 · sin fecha</p>
+          <p class="body">Las cifras del pie no cuadran entre sí, así que alguna está mal leída. Pero los productos suman <b>421,00 €</b> y el total impreso es <b>463,10 €</b>: la diferencia es exactamente un IVA del 10 %, y cuadra al céntimo.</p>
+        </div>
+        <div class="keys">
+          <span class="key fix">✅ Cuadrar: 421,00 + 10% = 463,10</span>
+          <span class="key fix">📅 Es de hoy</span>
+        </div>
+      </article>
+      <article class="screen" style="margin-left:22px">
+        <div class="screen-h"><span class="id">2.1c</span><span class="nm">Falta dinero</span></div>
+        <div class="bubble">
+          <p class="verdict warn">⚠️ Falta 1,25 € para llegar a la base</p>
+          <p class="who">Caja Gómez · 28 may 2026</p>
+          <p class="body">Los productos suman 314,97 y el albarán declara 316,22. Suele ser un porte o envases: míralo en la foto.</p>
+        </div>
+        <div class="keys">
+          <span class="key fix">➕ Cargo de 1,25 €</span>
+          <span class="key out">✏️ Corregir un dato <small>→ 4</small></span>
+        </div>
+      </article>
+      <article class="screen" style="margin-left:22px">
+        <div class="screen-h"><span class="id">2.1d</span><span class="nm">Posible duplicado</span></div>
+        <div class="bubble">
+          <p class="verdict warn">⚠️ Falta 1 cosa</p>
+          <p class="who">Frutas Paco · 12 may 2026 · nº 4471</p>
+          <p class="body">Se parece mucho a un albarán que ya tienes guardado: compáralos.</p>
+        </div>
+        <div class="keys">
+          <span class="key fix">Es el mismo</span>
+          <span class="key go">Es otro</span>
+        </div>
+      </article>
+      <article class="screen" style="margin-left:22px">
+        <div class="screen-h"><span class="id">2.1e</span><span class="nm">¿Mismo producto?</span></div>
+        <div class="bubble">
+          <p class="verdict ok">✅ Todo cuadra</p>
+          <p class="who">Frutas Paco · 12 may 2026 · nº 4471</p>
+          <p class="body">❓ Línea 2 «Tomate pera 5kg»: ¿es lo mismo que «Tomate pera caja 5 kg», que ya le compras a Frutas Paco?</p>
+        </div>
+        <div class="keys">
+          <span class="key fix">L2: sí, es el mismo</span>
+          <span class="key go">L2: no, es otro</span>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────── 3 ─────────────────────────── -->
+  <section class="flow">
+    <div class="flow-h">
+      <span class="n">FLUJO 3</span>
+      <h2>⚠️ Varias cosas</h2>
+      <p>La misma pantalla que el flujo 2, pero <b>con un contador</b>. Cada toque quita una y vuelve a pintar el resumen con las que quedan, hasta ponerse en verde. No hay pantallas nuevas que aprender.</p>
+    </div>
+    <div class="strip">
+      <article class="screen">
+        <div class="screen-h"><span class="id">3.1</span><span class="nm">Dos cosas</span></div>
+        <div class="bubble">
+          <p class="verdict warn">⚠️ Faltan 2 cosas</p>
+          <p class="who">Mariscos Juanín · nº 2251</p>
+          <p class="body">1 · La fecha falta o no es válida</p>
+          <p class="body">2 · Las cifras del pie no cuadran entre sí… la diferencia es exactamente un IVA del 10 %.</p>
+        </div>
+        <div class="keys">
+          <span class="key fix">📅 Es de hoy</span>
+          <span class="key fix">✅ Cuadrar: 421,00 + 10% = 463,10</span>
+        </div>
+      </article>
+      <div class="via"><span class="lbl">✅ Cuadrar</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
+      <article class="screen">
+        <div class="screen-h"><span class="id">3.2</span><span class="nm">Queda una</span></div>
+        <div class="bubble">
+          <p class="verdict ok">✅ Cuadrado con el total impreso: base 421,00 € + IVA 10 % (42,10 €) = 463,10 €</p>
+          <p class="verdict warn" style="margin-top:8px">⚠️ Falta 1 cosa</p>
+          <p class="body">La fecha falta o no es válida</p>
+        </div>
+        <div class="keys">
+          <span class="key fix">📅 Es de hoy</span>
+          <span class="key back">↩️ Deshacer</span>
+          <span class="key out">✏️ Corregir otro</span>
+        </div>
+      </article>
+      <div class="via"><span class="lbl">📅 Es de hoy</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
+      <article class="screen">
+        <div class="screen-h"><span class="id">3.3</span><span class="nm">En verde</span></div>
+        <div class="bubble">
+          <p class="verdict ok">✅ Todo cuadra</p>
+          <p class="who">Mariscos Juanín · 8 sep 2026 · nº 2251</p>
+          <p class="money">463,10 € <small>421,00 + IVA 10 %</small></p>
+          <p class="lines">1 · C N P           25 kg × 14,95  373,75
+2 · 5 Hectana CIP    5 kg ×  9,45   47,25</p>
+        </div>
+        <div class="keys">
+          <span class="key go">✅ Confirmar</span>
+          <span class="key out">✏️ Corregir un dato <small>→ 4</small></span>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────── 4 ─────────────────────────── -->
+  <section class="flow">
+    <div class="flow-h">
+      <span class="n">FLUJO 4</span>
+      <h2>✏️ Corregir un dato</h2>
+      <p>Tres toques y un número. Disponible <b>siempre</b>, aunque el bot lo dé todo por bueno. Cada pantalla tiene su «← Volver», también la pregunta.</p>
+    </div>
+    <div class="strip">
+      <article class="screen">
+        <div class="screen-h"><span class="id">4.1</span><span class="nm">¿Qué está mal?</span></div>
+        <div class="bubble"><p>¿Qué dato está mal?</p></div>
+        <div class="keys">
+          <span class="key">1 · Pollos 1ª</span><span class="key">2 · Pechugas</span>
+          <span class="key">3 · Conejos</span><span class="key">4 · Sangre cocida</span>
+          <span class="key">📄 Fecha, nº, proveedor, totales</span>
+          <span class="key back">← Volver a la revisión</span>
+        </div>
+      </article>
+      <div class="via"><span class="lbl">1 · Pollos 1ª</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
+      <article class="screen">
+        <div class="screen-h"><span class="id">4.2</span><span class="nm">¿Qué corrijo?</span></div>
+        <div class="bubble">
+          <p><b>Pollos 1ª</b></p>
+          <p class="who">15,9 kg × 2,75 = 43,73</p>
+          <p class="body">¿Qué corrijo?</p>
+        </div>
+        <div class="keys">
+          <span class="key">Cantidad: 15,9 kg</span><span class="key">Precio: 2,75 €</span>
+          <span class="key">Importe: 43,73 €</span><span class="key">Nombre</span>
+          <span class="key back">← Volver</span>
+        </div>
+      </article>
+      <div class="via"><span class="lbl">Cantidad</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
+      <article class="screen">
+        <div class="screen-h"><span class="id">4.3</span><span class="nm">La pregunta</span></div>
+        <div class="bubble">
+          <p>¿Qué cantidad pone para <b>Pollos 1ª</b>?</p>
+          <p class="who">Ahora tengo: 15,9 kg</p>
+          <p class="info">Responde solo con el dato: 15,4</p>
+          <p class="you">15,4</p>
+        </div>
+        <div class="keys">
+          <span class="key back">← Volver</span>
+        </div>
+      </article>
+      <div class="via"><span class="lbl">escribes 15,4</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
+      <article class="screen">
+        <div class="screen-h"><span class="id">4.4</span><span class="nm">Aplicado</span></div>
+        <div class="bubble">
+          <p class="verdict ok">✅ «Pollos 1ª» · cantidad: 15,9 → 15,4  (importe 43,73 → 42,35 · base y total → 132,29)</p>
+          <p class="verdict ok" style="margin-top:8px">✅ Todo cuadra</p>
+          <p class="who">Matadero INTESA · 8 sep 2026 · nº 0734079</p>
+          <p class="money">132,29 € <small>sin IVA · 4 líneas</small></p>
+        </div>
+        <div class="keys">
+          <span class="key go">✅ Confirmar</span>
+          <span class="key back">↩️ Deshacer</span>
+          <span class="key out">✏️ Corregir otro <small>→ 4.1</small></span>
+        </div>
+      </article>
+    </div>
+    <p class="note"><b>Si la corrección descuadra otra cosa</b>, el bot no te bloquea con un aviso genérico: te lo dice y te pone directamente los dos únicos culpables posibles como botones — <i>✏️ Precio de Pollos 1ª</i> y <i>✏️ Total del albarán</i> — sin volver a pasar por 4.1 y 4.2.</p>
+  </section>
+
+  <!-- ─────────────────────────── 5 ─────────────────────────── -->
+  <section class="flow">
+    <div class="flow-h">
+      <span class="n">FLUJO 5</span>
+      <h2>🔴 Necesita tus ojos</h2>
+      <p>No hay arreglo de un toque. El bot dice <b>qué sí ha leído y qué no</b>, y te da dos salidas. Es el único caso donde tienes que escribir más de un número.</p>
+    </div>
+    <div class="strip">
+      <article class="screen">
+        <div class="screen-h"><span class="id">5.1</span><span class="nm">No se pudo leer</span></div>
+        <div class="bubble">
+          <p class="verdict stop">🔴 Necesita tus ojos</p>
+          <p class="who">Cañavate e Hijos · 6 may 2026 · nº 26K/201073</p>
+          <p class="money">103,08 € <small>13,00 + IVA 4 % · 5 líneas</small></p>
+          <p class="body">1 · La línea 5 no tiene precio ni importe legibles</p>
+          <p class="body">2 · El total del albarán (103,08 €) no cuadra con base + IVA (13,52 €); bailan 89,56 €.</p>
+          <p class="lines">5 · LM(DC) 22V0V — 20 ud × — = —
+y 4 líneas más ✓</p>
+        </div>
+        <div class="keys">
+          <span class="key out">✏️ Corregir un dato <small>→ 4</small></span>
+          <span class="key out">✍️ Introducir a mano <small>→ 6</small></span>
+          <span class="key stop">🚫 Rechazar</span>
+        </div>
+      </article>
+      <div class="via"><span class="lbl">✍️ A mano</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
+      <div class="goto" style="margin-top:58px"><b>6.1 Cabecera ya leída</b><span>sigue en el flujo 6</span></div>
+      <div class="via back"><span class="lbl">🚫 Rechazar</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
+      <div class="end"><b>Rechazado</b><span>La foto se conserva. No cuenta para nada.</span></div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────── 6 ─────────────────────────── -->
+  <section class="flow">
+    <div class="flow-h">
+      <span class="n">FLUJO 6</span>
+      <h2>✍️ Introducir a mano</h2>
+      <p>Cuatro mensajes en total. El bot <b>no vuelve a preguntar lo que ya leyó</b>; los productos van todos en un mensaje; y si el papel es ilegible, «SIN DETALLE» y el total. Cada paso tiene sus botones y «← Atrás» conserva lo escrito. Los textos de este flujo siguen en formato plano.</p>
+    </div>
+    <div class="strip">
+      <article class="screen">
+        <div class="screen-h"><span class="id">6.1</span><span class="nm">Cabecera ya leída</span></div>
+        <div class="bubble">
+          <p><b>Esto ya lo tengo de la foto:</b></p>
+          <p class="body">Matadero INTESA · nº 0734079 · 2 sep 2026</p>
+          <p class="body">Ahora los productos, todos en un mensaje, uno por línea:</p>
+          <p class="lines">Pollos 15,4 2,75
+Pechugas 3,2 5,70
+FIN</p>
+          <p class="info">Si no se leen: SIN DETALLE 133,67</p>
+        </div>
+        <div class="keys">
+          <span class="key back">← Cambiar la cabecera</span>
+          <span class="key stop">✖️ Cancelar</span>
+        </div>
+      </article>
+      <div class="via"><span class="lbl">mandas las líneas</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
+      <article class="screen">
+        <div class="screen-h"><span class="id">6.2</span><span class="nm">¿Lleva IVA?</span></div>
+        <div class="bubble">
+          <p class="verdict ok">✓ 4 productos · 132,29 €</p>
+          <p class="lines">Pollos      15,4 × 2,75   42,35
+Pechugas     3,2 × 5,70   18,24
+Conejos      9,1 × 7,00   63,70
+Sangre       4   × 2,00    8,00</p>
+          <p class="body">¿Lleva IVA?</p>
+        </div>
+        <div class="keys">
+          <span class="key go">Sin IVA</span>
+          <span class="key go">IVA 10 %</span><span class="key go">IVA 21 %</span>
+          <span class="key back">← Atrás</span><span class="key stop">✖️ Cancelar</span>
+        </div>
+      </article>
+      <div class="via"><span class="lbl">Sin IVA</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
+      <article class="screen">
+        <div class="screen-h"><span class="id">6.3</span><span class="nm">Resumen</span></div>
+        <div class="bubble">
+          <p><b>Resumen del albarán:</b></p>
+          <p class="who">Matadero INTESA · Nº 0734079 · 2026-09-02 · 30 días</p>
+          <p class="body">4 productos · Base 132,29 € + IVA 0,00 € = Total 132,29 €</p>
+          <p class="info">Forma de pago: 30 días (la habitual de este proveedor). 📎 Con foto adjunta.</p>
+        </div>
+        <div class="keys">
+          <span class="key go">✅ Guardar</span>
+          <span class="key back">← Atrás</span>
+          <span class="key stop">✖️ Cancelar</span>
+        </div>
+      </article>
+      <div class="via"><span class="lbl">✅ Guardar</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
+      <div class="goto ok" style="margin-top:58px"><b>1.2 Guardado</b><span>marcado como entrada manual</span></div>
+    </div>
+    <p class="note"><b>Con «SIN DETALLE 132,29»</b> se salta 6.2 y pasa directo al resumen con una sola línea «Productos sin detallar». Dos mensajes en total. El bot avisa de lo que se pierde: ese albarán cuenta para el gasto por proveedor, no para las consultas por producto.</p>
+  </section>
+
+  <!-- ─────────────────────────── 7 ─────────────────────────── -->
+  <section class="flow">
+    <div class="flow-h">
+      <span class="n">FLUJO 7</span>
+      <h2>❌ Algo ha fallado</h2>
+      <p>Tres mensajes distintos para tres cosas distintas. En ninguno se pierde la foto.</p>
+    </div>
+    <div class="strip">
+      <article class="screen">
+        <div class="screen-h"><span class="id">7.1</span><span class="nm">Fallo técnico</span></div>
+        <div class="bubble">
+          <p class="verdict stop">❌ No he podido procesarlo</p>
+          <p class="body">La foto está guardada. Suele ser un corte momentáneo: prueba otra vez.</p>
+        </div>
+        <div class="keys">
+          <span class="key fix">🔄 Reintentar</span>
+          <span class="key out">✍️ Introducir a mano <small>→ 6</small></span>
+        </div>
+      </article>
+      <article class="screen" style="margin-left:22px">
+        <div class="screen-h"><span class="id">7.2</span><span class="nm">Foto repetida</span></div>
+        <div class="bubble">
+          <p class="verdict warn">⚠️ Esta foto ya la tengo</p>
+          <p class="body">está pendiente de revisar · <span class="sys">ref 26e63c27</span></p>
+        </div>
+        <div class="keys">
+          <span class="key out">Ver ese albarán</span>
+        </div>
+      </article>
+      <article class="screen" style="margin-left:22px">
+        <div class="screen-h"><span class="id">7.3</span><span class="nm">No es un albarán</span></div>
+        <div class="bubble">
+          <p class="verdict stop">🔴 No parece un albarán</p>
+          <p class="body">Parece un ticket u otro tipo de documento. Si sí lo es, mételo a mano y se guarda con esta foto.</p>
+        </div>
+        <div class="keys">
+          <span class="key out">✍️ Introducir a mano <small>→ 6</small></span>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <p class="note"><b>Volver atrás, en todas partes.</b> «← Volver» en cada pantalla de la corrección guiada, «← Atrás» en cada paso de la entrada manual (conserva lo escrito), y <b>«↩️ Deshacer»</b> tras cada corrección o botón de un toque: recupera la versión anterior del albarán, y queda auditado como un cambio más. Lo único que no se puede deshacer todavía es <b>guardar</b>: ahí sigue siendo <code>/anular</code> y volver a subir la foto.</p>
+
+  <p class="footer">Pantallas y textos tal como los manda el bot. Los flujos 0–7 cubren el 100 % de los botones que hay en el código; la única pieza en violeta es la que queda por decidir.</p>
+</div>

@@ -156,11 +156,15 @@ def _parsear_totales(texto: str, suma_lineas: float) -> tuple[float, float, floa
     if raw.casefold() == "ok":
         return suma_lineas, 0.0, suma_lineas
 
-    iva_match = re.fullmatch(r"iva\s*[:=]?\s*(.+)", raw, flags=re.IGNORECASE)
+    iva_match = re.fullmatch(r"iva\s*[:=]?\s*(.+?)\s*(%?)", raw, flags=re.IGNORECASE)
     if iva_match:
         iva = _num(iva_match.group(1))
         if iva is None or iva < 0:
             return None
+        # «IVA 10%» es un tipo, no un importe: se aplica sobre la base. Es lo
+        # que sale de los botones, y lo que la mayoría diría mirando el papel.
+        if iva_match.group(2):
+            iva = suma_lineas * iva / 100
         return suma_lineas, round(iva, 2), round(suma_lineas + iva, 2)
 
     partes = [parte.strip() for parte in raw.split("/")]
@@ -196,6 +200,75 @@ def flujo_activo(chat_id: int) -> bool:
 def _expirado(chat_id: int) -> bool:
     flow = _manual_flows.get(chat_id)
     return bool(flow) and (datetime.now() - flow["timestamp"] > _TIMEOUT)
+
+
+# Cada paso sabe cuál es el anterior. «← Atrás» no borra nada: los productos
+# escritos se conservan al volver a la cabecera, y el cuadre al volver a los
+# productos.
+_PASO_ANTERIOR = {
+    "cabecera": "proveedor", "fecha": "cabecera", "productos": "cabecera",
+    "total": "productos", "forma_pago": "total", "foto": "total", "confirmacion": "total",
+}
+
+
+def retroceder(chat_id: int) -> str:
+    """Vuelve al paso anterior conservando lo escrito."""
+    flow = _manual_flows.get(chat_id)
+    if not flow:
+        return "No hay ninguna entrada manual en curso."
+    flow["timestamp"] = datetime.now()
+    anterior = _PASO_ANTERIOR.get(flow["step"])
+    if anterior is None:
+        return "Ya estás al principio. Escribe /cancelar si quieres dejarlo."
+    flow["step"] = anterior
+    if anterior == "proveedor":
+        return "¿De qué proveedor es? Escribe el número de la lista o el nombre."
+    if anterior == "cabecera":
+        return _pedir_cabecera(flow["proveedor_nombre"] or "el proveedor")
+    if anterior == "productos":
+        flow["base_manual"] = flow["iva_manual"] = flow["total_manual"] = None
+        return _pedir_productos()
+    if anterior == "total":
+        return _pedir_totales(flow)
+    return "Vale."
+
+
+def teclado(chat_id: int) -> list[list[tuple[str, str]]]:
+    """Botones para el paso actual, como (texto, acción). La acción se traduce
+    al mismo texto que ya entiende el flujo: no hay dos caminos que mantener."""
+    flow = _manual_flows.get(chat_id)
+    if not flow:
+        return []
+    step = flow["step"]
+    if step == "productos":
+        return [[("← Cambiar la cabecera", "cabecera")], [("✖️ Cancelar", "cancelar")]]
+    if step == "total":
+        return [
+            [("Sin IVA", "ok"), ("IVA 10 %", "iva10"), ("IVA 21 %", "iva21")],
+            [("← Atrás", "atras"), ("✖️ Cancelar", "cancelar")],
+        ]
+    if step in {"forma_pago", "foto"}:
+        return [[("No", "no")], [("← Atrás", "atras"), ("✖️ Cancelar", "cancelar")]]
+    if step == "confirmacion":
+        return [[("✅ Guardar", "ok")], [("← Atrás", "atras"), ("✖️ Cancelar", "cancelar")]]
+    return [[("✖️ Cancelar", "cancelar")]]
+
+
+_TEXTO_DE_ACCION = {
+    "cabecera": "CABECERA", "ok": "OK", "iva10": "IVA 10%", "iva21": "IVA 21%", "no": "NO",
+}
+
+
+async def manejar_accion(chat_id: int, accion: str) -> str:
+    """Un botón del flujo manual equivale a escribir el texto correspondiente."""
+    if accion == "cancelar":
+        return cancelar(chat_id)
+    if accion == "atras":
+        return retroceder(chat_id)
+    texto = _TEXTO_DE_ACCION.get(accion)
+    if texto is None:
+        return "No entiendo ese botón."
+    return await manejar_texto(chat_id, texto)
 
 
 def cancelar(chat_id: int) -> str:
