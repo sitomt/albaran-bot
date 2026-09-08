@@ -243,7 +243,7 @@
     <span class="key out">azul · abre otro flujo</span>
     <span class="key back">gris · vuelve o cancela</span>
     <span class="key stop">rojo · rechaza</span>
-    <span class="key new">violeta punteado · pendiente de decidir</span>
+    
   </div>
 
   <!-- ─────────────────────────── 0 ─────────────────────────── -->
@@ -309,14 +309,14 @@
         <div class="bubble">
           <p class="verdict ok">✅ Guardado</p>
           <p class="who">Matadero INTESA · 132,29 €</p>
-          <p class="info">Ya cuenta para las consultas.</p>
+          <p class="info">Ya cuenta para las consultas. Si ves un error, reábrelo.</p>
         </div>
         <div class="keys">
-          <span class="key new">↩️ Deshacer <small>pendiente: corregir tras guardar</small></span>
+          <span class="key back">↩️ Reabrir para corregir</span>
         </div>
       </article>
       <div class="via"><span class="lbl">y ya está</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
-      <div class="end"><b>Fin</b><span>Corregir después de guardar sigue siendo <code>/anular</code> + volver a subir la foto. Es la única pieza pendiente de decidir.</span></div>
+      <div class="end"><b>Fin — o no</b><span>«↩️ Reabrir para corregir» archiva el guardado (nunca se edita ni se borra) y devuelve la foto a la revisión (1.1). Al confirmar otra vez se guarda como versión nueva. También <code>/reabrir REF</code>.</span></div>
     </div>
   </section>
 
@@ -567,19 +567,19 @@ y 4 líneas más ✓</p>
     <div class="flow-h">
       <span class="n">FLUJO 6</span>
       <h2>✍️ Introducir a mano</h2>
-      <p>Cuatro mensajes en total. El bot <b>no vuelve a preguntar lo que ya leyó</b>; los productos van todos en un mensaje; y si el papel es ilegible, «SIN DETALLE» y el total. Cada paso tiene sus botones y «← Atrás» conserva lo escrito. Los textos de este flujo siguen en formato plano.</p>
+      <p>Cuatro mensajes en total. El bot <b>no vuelve a preguntar lo que ya leyó</b>; los productos van todos en un mensaje; y si el papel es ilegible, «SIN DETALLE» y el total. Cada paso tiene sus botones y «← Atrás» conserva lo escrito. Mismo esqueleto y misma negrita que el resto.</p>
     </div>
     <div class="strip">
       <article class="screen">
         <div class="screen-h"><span class="id">6.1</span><span class="nm">Cabecera ya leída</span></div>
         <div class="bubble">
-          <p><b>Esto ya lo tengo de la foto:</b></p>
-          <p class="body">Matadero INTESA · nº 0734079 · 2 sep 2026</p>
-          <p class="body">Ahora los productos, todos en un mensaje, uno por línea:</p>
+          <p class="verdict ok">✍️ A mano, con lo que ya he leído</p>
+          <p class="body">• Proveedor: Matadero INTESA<br>• Nº albarán: 0734079<br>• Fecha: 2026-09-02</p>
+          <p class="body"><b>Los productos</b> · todos en un mensaje, uno por línea: nombre, cantidad y precio.</p>
           <p class="lines">Pollos 15,4 2,75
 Pechugas 3,2 5,70
 FIN</p>
-          <p class="info">Si no se leen: SIN DETALLE 133,67</p>
+          <p class="info">Si no se leen: SIN DETALLE 133,67 con el total del albarán.</p>
         </div>
         <div class="keys">
           <span class="key back">← Cambiar la cabecera</span>
@@ -590,12 +590,12 @@ FIN</p>
       <article class="screen">
         <div class="screen-h"><span class="id">6.2</span><span class="nm">¿Lleva IVA?</span></div>
         <div class="bubble">
-          <p class="verdict ok">✓ 4 productos · 132,29 €</p>
-          <p class="lines">Pollos      15,4 × 2,75   42,35
-Pechugas     3,2 × 5,70   18,24
-Conejos      9,1 × 7,00   63,70
-Sangre       4   × 2,00    8,00</p>
-          <p class="body">¿Lleva IVA?</p>
+          <p class="lines">✓ Pollos — 15,4 × 2,75 € = 42,35 €
+✓ Pechugas — 3,2 × 5,70 € = 18,24 €
+✓ Conejos — 9,1 × 7,00 € = 63,70 €
+✓ Sangre cocida — 4 × 2,00 € = 8,00 €</p>
+          <p class="money">Base 132,29 € <small>· suma de las líneas</small></p>
+          <p class="body">¿Lleva IVA? Pulsa un botón, o escribe el IVA o el total final.</p>
         </div>
         <div class="keys">
           <span class="key go">Sin IVA</span>
@@ -607,10 +607,12 @@ Sangre       4   × 2,00    8,00</p>
       <article class="screen">
         <div class="screen-h"><span class="id">6.3</span><span class="nm">Resumen</span></div>
         <div class="bubble">
-          <p><b>Resumen del albarán:</b></p>
-          <p class="who">Matadero INTESA · Nº 0734079 · 2026-09-02 · 30 días</p>
-          <p class="body">4 productos · Base 132,29 € + IVA 0,00 € = Total 132,29 €</p>
-          <p class="info">Forma de pago: 30 días (la habitual de este proveedor). 📎 Con foto adjunta.</p>
+          <p class="verdict ok">✅ Listo para guardar</p>
+          <p class="who">Matadero INTESA · 2 sep 2026 · nº 0734079</p>
+          <p class="money">132,29 € <small>sin IVA · 4 líneas · 30 días · 📎 con foto</small></p>
+          <p class="lines">1 · Pollos — 15,4 × 2,75 € = 42,35 €
+2 · Pechugas — 3,2 × 5,70 € = 18,24 €
+…</p>
         </div>
         <div class="keys">
           <span class="key go">✅ Guardar</span>
@@ -619,7 +621,7 @@ Sangre       4   × 2,00    8,00</p>
         </div>
       </article>
       <div class="via"><span class="lbl">✅ Guardar</span><svg viewBox="0 0 100 16"><line x1="0" y1="8" x2="92" y2="8" stroke="currentColor" stroke-width="1.5"/><polygon points="92,3 100,8 92,13" fill="currentColor"/></svg></div>
-      <div class="goto ok" style="margin-top:58px"><b>1.2 Guardado</b><span>marcado como entrada manual</span></div>
+      <div class="goto ok" style="margin-top:58px"><b>1.2 Guardado</b><span>marcado como entrada manual; se corrige con /anular</span></div>
     </div>
     <p class="note"><b>Con «SIN DETALLE 132,29»</b> se salta 6.2 y pasa directo al resumen con una sola línea «Productos sin detallar». Dos mensajes en total. El bot avisa de lo que se pierde: ese albarán cuenta para el gasto por proveedor, no para las consultas por producto.</p>
   </section>
@@ -666,7 +668,7 @@ Sangre       4   × 2,00    8,00</p>
     </div>
   </section>
 
-  <p class="note"><b>Volver atrás, en todas partes.</b> «← Volver» en cada pantalla de la corrección guiada, «← Atrás» en cada paso de la entrada manual (conserva lo escrito), y <b>«↩️ Deshacer»</b> tras cada corrección o botón de un toque: recupera la versión anterior del albarán, y queda auditado como un cambio más. Lo único que no se puede deshacer todavía es <b>guardar</b>: ahí sigue siendo <code>/anular</code> y volver a subir la foto.</p>
+  <p class="note"><b>Volver atrás, en todas partes.</b> «← Volver» en cada pantalla de la corrección guiada, «← Atrás» en cada paso de la entrada manual (conserva lo escrito), y <b>«↩️ Deshacer»</b> tras cada corrección o botón de un toque: recupera la versión anterior del albarán, y queda auditado como un cambio más. Y también <b>después de guardar</b>: «↩️ Reabrir para corregir» devuelve el albarán a la revisión y el guardado queda archivado; al confirmar de nuevo se crea una versión nueva. Solo lo metido a mano sigue con <code>/anular</code>, porque no tiene lectura a la que volver.</p>
 
-  <p class="footer">Pantallas y textos tal como los manda el bot. Los flujos 0–7 cubren el 100 % de los botones que hay en el código; la única pieza en violeta es la que queda por decidir.</p>
+  <p class="footer">Pantallas y textos tal como los manda el bot. Los flujos 0–7 cubren el 100 % de los botones que hay en el código; no queda ninguna pieza pendiente.</p>
 </div>

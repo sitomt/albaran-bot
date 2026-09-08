@@ -41,6 +41,8 @@ from .review_service import (
     campos_de_linea,
     correct_candidate,
     deshacer_ultima_correccion,
+    es_reabrible,
+    reabrir_albaran_guardado,
     lineas_corregibles,
     pregunta_de_correccion,
     reject_ingestion,
@@ -533,6 +535,23 @@ async def cmd_feedback(update: Update, context: CallbackContext) -> None:
     )
 
 
+async def cmd_reabrir(update: Update, context: CallbackContext) -> None:
+    if not _usuario_autorizado(update):
+        await _rechazar(update)
+        return
+    if not context.args:
+        await update.message.reply_text("Uso: /reabrir REFERENCIA — vuelve a abrir un albarán guardado para corregirlo.")
+        return
+    try:
+        view = await reabrir_albaran_guardado(context.args[0], update.effective_user.id)
+        await _reply_review_command(update, context, view, view.ingestion_id)
+    except ValueError as exc:
+        await update.message.reply_text(str(exc))
+    except Exception as exc:
+        logger.error("No se pudo reabrir el albarán: %s", exc, exc_info=True)
+        await update.message.reply_text("No pude reabrir ese albarán.")
+
+
 async def cmd_anular(update: Update, context: CallbackContext) -> None:
     if not _usuario_autorizado(update):
         await _rechazar(update)
@@ -580,7 +599,7 @@ async def cmd_manual(update: Update, context: CallbackContext) -> None:
             return
     else:
         texto = await manual_albaran.iniciar(chat_id, update.effective_user.id)
-    await update.message.reply_text(texto, reply_markup=_teclado_manual(chat_id))
+    await update.message.reply_text(texto, reply_markup=_teclado_manual(chat_id), parse_mode=pantallas.PARSE_MODE)
 
 
 async def cmd_cancelar(update: Update, context: CallbackContext) -> None:
@@ -589,7 +608,7 @@ async def cmd_cancelar(update: Update, context: CallbackContext) -> None:
         return
     chat_id = update.effective_chat.id
     if manual_albaran.flujo_activo(chat_id):
-        await update.message.reply_text(manual_albaran.cancelar(chat_id))
+        await update.message.reply_text(manual_albaran.cancelar(chat_id), parse_mode=pantallas.PARSE_MODE)
     else:
         await update.message.reply_text("No hay ninguna entrada manual en curso.")
 
@@ -600,7 +619,7 @@ async def cmd_corregir(update: Update, context: CallbackContext) -> None:
         return
     chat_id = update.effective_chat.id
     if manual_albaran.flujo_activo(chat_id) and not context.args:
-        await update.message.reply_text(manual_albaran.corregir_ultimo(chat_id))
+        await update.message.reply_text(manual_albaran.corregir_ultimo(chat_id), parse_mode=pantallas.PARSE_MODE)
         return
     if context.args:
         await cmd_editar(update, context)
@@ -874,7 +893,7 @@ async def handle_callback(update: Update, context: CallbackContext) -> None:
             text = await manual_albaran.iniciar_desde_ingestion(
                 chat_id, update.effective_user.id, ingestion_id
             )
-            await query.edit_message_text(text, reply_markup=_teclado_manual(chat_id))
+            await query.edit_message_text(text, reply_markup=_teclado_manual(chat_id), parse_mode=pantallas.PARSE_MODE)
         except Exception as exc:
             logger.error("No se pudo iniciar el modo manual: %s", exc, exc_info=True)
             await context.bot.send_message(chat_id=chat_id, text="No pude abrir ese documento en modo manual.")
@@ -885,7 +904,7 @@ async def handle_callback(update: Update, context: CallbackContext) -> None:
     if query.data and query.data.startswith("mn:"):
         # Un botón de la entrada manual vale lo mismo que escribir el texto.
         respuesta = await manual_albaran.manejar_accion(chat_id, query.data.split(":", 1)[1])
-        await query.edit_message_text(respuesta, reply_markup=_teclado_manual(chat_id))
+        await query.edit_message_text(respuesta, reply_markup=_teclado_manual(chat_id), parse_mode=pantallas.PARSE_MODE)
         return
 
     if query.data and query.data.startswith("fix:"):
@@ -957,6 +976,13 @@ async def handle_callback(update: Update, context: CallbackContext) -> None:
                 await query.edit_message_text(
                     pantallas.texto_guardado(header.get("proveedor_nombre"), header.get("total")),
                     parse_mode=pantallas.PARSE_MODE,
+                    reply_markup=pantallas.teclado_guardado(ingestion_id),
+                )
+            elif action == "reopen":
+                view = await reabrir_albaran_guardado(ingestion_id[:8], user_id)
+                await _send_review_callback(
+                    context, chat_id, view, view.ingestion_id, editar=query.message.message_id,
+                    cabecera="↩️ Reabierto para corregir. Al confirmar se guarda como versión nueva.",
                 )
             elif action in {"reject", "duplicate"}:
                 if not expected_artifact:
@@ -1030,7 +1056,8 @@ async def _handle_image_file(
     if manual_albaran.flujo_activo(chat_id):
         respuesta = await manual_albaran.manejar_foto(chat_id, imagen_bytes)
         await update.message.reply_text(
-            respuesta or "Estás en una entrada manual. Termina con FIN/OK o escribe /cancelar."
+            respuesta or "Estás en una entrada a mano. Termina con FIN u OK, o cancela.",
+            reply_markup=_teclado_manual(chat_id), parse_mode=pantallas.PARSE_MODE,
         )
         return
 
@@ -1128,7 +1155,7 @@ async def handle_text(update: Update, context: CallbackContext) -> None:
     # Entrada manual en curso: tiene prioridad sobre todo lo demás.
     if manual_albaran.flujo_activo(chat_id):
         respuesta = await manual_albaran.manejar_texto(chat_id, update.message.text)
-        await update.message.reply_text(respuesta, reply_markup=_teclado_manual(chat_id))
+        await update.message.reply_text(respuesta, reply_markup=_teclado_manual(chat_id), parse_mode=pantallas.PARSE_MODE)
         return
 
     texto = update.message.text.strip()
@@ -1349,6 +1376,7 @@ def main() -> None:
     app.add_handler(CommandHandler("costes", cmd_costes))
     app.add_handler(CommandHandler("feedback", cmd_feedback))
     app.add_handler(CommandHandler("anular", cmd_anular))
+    app.add_handler(CommandHandler("reabrir", cmd_reabrir))
     app.add_handler(CommandHandler("ayuda", cmd_ayuda))
     app.add_handler(CallbackQueryHandler(handle_callback))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))

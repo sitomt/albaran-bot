@@ -217,10 +217,10 @@ async def test_total_explicito_base_iva_total_y_resumen(fake_db):
     await m.manejar_texto(CHAT, "Producto, 3, 31,55")
     await m.manejar_texto(CHAT, "FIN")
     respuesta = await m.manejar_texto(CHAT, "94,65 / 3,78 / 98,43")
-    assert "94,65€ + IVA 3,78€ = 98,43€" in respuesta
+    assert "94,65€ + IVA 3,78€ = <b>98,43€</b>" in respuesta
     await m.manejar_texto(CHAT, "NO")
     resumen = await m.manejar_texto(CHAT, "NO")
-    assert "Base: 94,65€ + IVA: 3,78€ = Total: 98,43€" in resumen
+    assert "<b>98,43€</b>  94,65€ + IVA 3,78€" in resumen
     await m.manejar_texto(CHAT, "OK")
     assert fake_db.albaranes[0]["base_imponible"] == pytest.approx(94.65)
     assert fake_db.albaranes[0]["total_iva"] == pytest.approx(3.78)
@@ -237,7 +237,7 @@ async def test_producto_manual_detallado_conserva_columnas_observadas(fake_db):
     await m.manejar_texto(CHAT, "IVA 1,80")
     await m.manejar_texto(CHAT, "NO")
     resumen = await m.manejar_texto(CHAT, "NO")
-    assert "tarifa 2,00€ − 10% → neto 1,80€ = 18,00€" in resumen
+    assert "× 1,80€ (tarifa 2,00€ −10 %) = 18,00€" in resumen
     await m.manejar_texto(CHAT, "OK")
     line = fake_db.lineas[0]
     assert line["descuento_pct"] == 10
@@ -252,7 +252,7 @@ async def test_total_inconsistente_no_avanza_y_permite_volver_a_productos(fake_d
     await m.manejar_texto(CHAT, "Producto, 1, 10")
     await m.manejar_texto(CHAT, "FIN")
     respuesta = await m.manejar_texto(CHAT, "10 / 2 / 20")
-    assert "no cuadran" in respuesta.lower()
+    assert "no cuadra" in respuesta.lower()
     assert m._manual_flows[CHAT]["step"] == "total"
     respuesta = await m.manejar_texto(CHAT, "ATRÁS")
     assert "cargo como una línea" in respuesta
@@ -316,7 +316,7 @@ async def test_foto_opcional(fake_db):
     await m.manejar_texto(CHAT, "OK")
     await m.manejar_texto(CHAT, "NO")
     r = await m.manejar_foto(CHAT, _png())
-    assert "resumen" in r.lower()
+    assert "listo para guardar" in r.lower()
     await m.manejar_texto(CHAT, "OK")
     assert fake_db.albaranes[0]["imagen_url"].startswith("manual/")
 
@@ -334,7 +334,7 @@ async def test_manual_sustituye_revision_ocr_y_reutiliza_original(fake_db):
     await m.manejar_texto(CHAT, "FIN")
     await m.manejar_texto(CHAT, "OK")
     resumen = await m.manejar_texto(CHAT, "NO")
-    assert "Con foto adjunta" in resumen
+    assert "📎 con foto" in resumen
     final = await m.manejar_texto(CHAT, "OK")
 
     assert "guardado" in final.lower()
@@ -360,7 +360,7 @@ async def test_duplicado_detectado(fake_db):
     r1 = await registrar()
     assert "guardado" in r1.lower()
     r2 = await registrar()
-    assert "posible duplicado" in r2.lower()
-    assert "otra entrega legítima" in r2.lower()
+    assert "se parece a uno que ya tienes" in r2.lower()
+    assert "otra entrega" in r2.lower()
     m.cancelar(CHAT)
     assert len(fake_db.albaranes) == 1  # no se duplicó

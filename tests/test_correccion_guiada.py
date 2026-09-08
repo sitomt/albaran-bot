@@ -428,7 +428,7 @@ async def test_correct_candidate_tambien_lo_rechaza_por_su_cuenta(monkeypatch):
         review_service.db, "buscar_ingestion_por_referencia",
         AsyncMock(return_value={"id": "3" * 36, "status": "confirmed"}),
     )
-    with pytest.raises(ValueError, match="cerrado"):
+    with pytest.raises(ValueError, match="guardado"):
         await review_service.correct_candidate("33333333", settings.allowed_users[0], ["total", "10"])
 
 

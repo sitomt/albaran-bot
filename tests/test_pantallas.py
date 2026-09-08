@@ -234,7 +234,7 @@ async def test_atras_desde_el_resumen_permite_cambiar_el_iva(db_falsa):
     texto = await m.manejar_accion(CHAT, "atras")
 
     assert m._manual_flows[CHAT]["step"] == "total"
-    assert "Base calculada" in texto
+    assert "suma de las líneas" in texto
 
 
 @pytest.mark.asyncio

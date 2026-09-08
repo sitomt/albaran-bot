@@ -202,6 +202,7 @@ async def durable_worker(bot: "Bot", worker_id: str) -> None:
                 await _pintar(
                     bot, ingestion_id, chat_id,
                     pantallas.texto_guardado(header.get("proveedor_nombre"), header.get("total")),
+                    pantallas.teclado_guardado(ingestion_id),
                 )
             else:
                 finalized = await _finalize_owned_job(

@@ -206,7 +206,7 @@ async def test_modo_manual_reutiliza_original_de_ocr_fallido(monkeypatch):
     flow = manual_albaran._manual_flows[77]
     assert flow["_durable_ingestion_id"] == "c" * 36
     assert flow["_existing_evidence"] is True
-    assert "foto que ya está guardada" in text
+    assert "la foto que ya tengo" in text
 
 
 @pytest.mark.asyncio

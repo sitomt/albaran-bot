@@ -188,6 +188,18 @@ async def archivar_albaran(albaran_id: str, actor_id: int, reason: str) -> dict:
     return _safe_data(response) or {}
 
 
+async def reabrir_albaran(ingestion_id: str, actor_id: int, reason: str) -> dict:
+    """Archiva el albarán confirmado y devuelve la ingesta a revisión, en una
+    sola transacción (reopen_albaran_v1)."""
+    client = await get_client()
+    response = await client.rpc("reopen_albaran_v1", {
+        "p_ingestion_id": ingestion_id,
+        "p_actor_id": str(actor_id),
+        "p_reason": reason[:500],
+    }).execute()
+    return _safe_data(response) or {}
+
+
 async def listar_proveedores() -> list[dict]:
     client = await get_client()
     res = (

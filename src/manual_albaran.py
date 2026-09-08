@@ -12,6 +12,7 @@ nuevo y la petición de fecha por separado).
 """
 from __future__ import annotations
 
+import html
 import logging
 import re
 import uuid
@@ -38,6 +39,12 @@ _MESES = {
 
 
 # ── Utilidades ────────────────────────────────────────────────────────────────
+
+def _h(valor) -> str:
+    """Escapa para el modo HTML de Telegram: nombres de productos y proveedores
+    los escribe la persona, y un «<» suelto rompería el mensaje entero."""
+    return html.escape(str(valor if valor is not None else ""), quote=False)
+
 
 def _num(v: str) -> float | None:
     """Parsea un número tecleado por el usuario (formato es-ES, miles + decimal)."""
@@ -219,10 +226,10 @@ def retroceder(chat_id: int) -> str:
     flow["timestamp"] = datetime.now()
     anterior = _PASO_ANTERIOR.get(flow["step"])
     if anterior is None:
-        return "Ya estás al principio. Escribe /cancelar si quieres dejarlo."
+        return "Ya estás al principio. Si quieres dejarlo, cancela."
     flow["step"] = anterior
     if anterior == "proveedor":
-        return "¿De qué proveedor es? Escribe el número de la lista o el nombre."
+        return "¿De qué proveedor es? El número de la lista, o el nombre."
     if anterior == "cabecera":
         return _pedir_cabecera(flow["proveedor_nombre"] or "el proveedor")
     if anterior == "productos":
@@ -273,7 +280,7 @@ async def manejar_accion(chat_id: int, accion: str) -> str:
 
 def cancelar(chat_id: int) -> str:
     _manual_flows.pop(chat_id, None)
-    return "Entrada manual cancelada. No se ha guardado nada."
+    return "✖️ <b>Cancelado</b>\nNo se ha guardado nada."
 
 
 # ── Inicio del flujo (paso 1) ──────────────────────────────────────────────────
@@ -304,19 +311,11 @@ async def iniciar(chat_id: int, user_id: int | None = None) -> str:
     _manual_flows[chat_id] = flow
 
     if proveedores:
-        listado = "\n".join(f"{i}. {p['nombre']}" for i, p in enumerate(proveedores, 1))
-        cuerpo = f"Proveedores registrados:\n{listado}\n\nEscribe el número o el nombre si es uno nuevo."
+        listado = "\n".join(f"{i} · {_h(p['nombre'])}" for i, p in enumerate(proveedores, 1))
+        cuerpo = f"{listado}\n\nEscribe el número, o el nombre si es uno nuevo."
     else:
-        cuerpo = "No hay proveedores registrados todavía. Escribe el nombre del proveedor."
-    nota_foto = (
-        "📎 Usaré la foto que ya está guardada como archivo del albarán.\n\n"
-        if flow["_imagen_bytes"] or flow["_existing_evidence"] else ""
-    )
-    return (
-        "Vamos a registrar un albarán manualmente.\n"
-        "(escribe /cancelar en cualquier momento para abortar)\n\n"
-        f"{nota_foto}¿De qué proveedor es?\n\n{cuerpo}"
-    )
+        cuerpo = "Aún no hay proveedores. Escribe el nombre."
+    return f"✍️ <b>Albarán a mano</b>\n¿De qué proveedor es?\n\n{cuerpo}"
 
 
 async def _cabecera_ya_leida(flow: dict, ingestion: dict) -> str | None:
@@ -371,12 +370,12 @@ async def _cabecera_ya_leida(flow: dict, ingestion: dict) -> str | None:
         tengo.append(f"Nº albarán: {flow['numero_albaran']}")
     tengo.append(f"Fecha: {flow['fecha']}" if flow["fecha"] else "Fecha: falta")
 
-    resumen = "Esto ya lo tengo leído de la foto:\n" + "\n".join(f"• {t}" for t in tengo)
-    resumen += "\n\n(si algo no cuadra, escribe CABECERA y lo cambiamos)\n\n"
+    resumen = "✍️ <b>A mano, con lo que ya he leído</b>\n" + "\n".join(f"• {_h(t)}" for t in tengo)
+    resumen += "\n\n"
 
     if not flow["fecha"]:
         flow["step"] = "fecha"
-        return resumen + "¿Qué fecha pone el albarán? (04-05-2026, o «hoy»)"
+        return resumen + "¿Qué fecha pone el albarán? Así: 04-05-2026, o «hoy»."
     flow["step"] = "productos"
     return resumen + _pedir_productos()
 
@@ -399,7 +398,7 @@ async def iniciar_desde_ingestion(chat_id: int, user_id: int, ingestion_id: str)
     if aprovechado:
         text = aprovechado
     if flow["_existing_evidence"]:
-        text = "📎 Usaré la foto que ya está guardada como archivo del albarán.\n\n" + text
+        text += "\n\n📎 Se guardará con la foto que ya tengo."
     return text
 
 
@@ -409,11 +408,11 @@ async def manejar_texto(chat_id: int, texto: str) -> str:
     """Procesa un mensaje de texto dentro del flujo manual. Devuelve la respuesta del bot."""
     if _expirado(chat_id):
         _manual_flows.pop(chat_id, None)
-        return "Entrada manual cancelada por inactividad."
+        return "✖️ <b>Cancelado por inactividad</b>\nHan pasado más de 15 minutos. Empieza otra vez con /manual."
 
     flow = _manual_flows.get(chat_id)
     if not flow:
-        return "No hay ninguna entrada manual en curso. Empieza con /manual."
+        return "No hay ninguna entrada a mano en curso. Empieza con /manual."
 
     flow["timestamp"] = datetime.now()
     texto = texto.strip()
@@ -456,7 +455,7 @@ async def _step_proveedor(flow: dict, texto: str) -> str:
             flow["forma_pago"] = p.get("forma_pago_habitual") or None
             flow["step"] = "cabecera"
             return _pedir_cabecera(p["nombre"])
-        return f"No hay proveedor con el número {idx}. Elige uno de la lista o escribe un nombre nuevo."
+        return f"No hay ningún proveedor con el número {idx}. Elige uno de la lista o escribe un nombre nuevo."
 
     # Nombre escrito: ¿coincide con uno existente (case-insensitive)?
     existente = next((p for p in proveedores if p["nombre"].strip().lower() == texto.lower()), None)
@@ -470,7 +469,7 @@ async def _step_proveedor(flow: dict, texto: str) -> str:
     # Proveedor nuevo
     flow["_nuevo"] = {"nombre": texto, "nif": None, "forma_pago": None}
     flow["step"] = "nuevo_nif"
-    return f"Proveedor nuevo: «{texto}».\n¿Cuál es su NIF? (escribe NO si no lo tienes)"
+    return f"<b>Proveedor nuevo</b> · {_h(texto)}\n¿Cuál es su NIF? Escribe NO si no lo tienes."
 
 
 def _step_nuevo_nif(flow: dict, texto: str) -> str:
@@ -478,12 +477,12 @@ def _step_nuevo_nif(flow: dict, texto: str) -> str:
         nif = texto.strip()
         normalized = normalize_tax_id(nif)
         if normalized in settings.customer_nifs_set:
-            return "Ese NIF pertenece al restaurante, no al proveedor. Escribe el NIF del proveedor o NO."
+            return "Ese NIF es el del restaurante, no el del proveedor. Escribe el del proveedor, o NO."
         if not is_valid_spanish_tax_id(nif):
-            return "Ese NIF/CIF no supera el dígito de control. Revísalo o escribe NO."
+            return "Ese NIF no supera el dígito de control. Revísalo, o escribe NO."
         flow["_nuevo"]["nif"] = nif
     flow["step"] = "nuevo_pago"
-    return "¿Forma de pago habitual? (ej: 15 días, 30 días, contado)"
+    return "¿Forma de pago habitual? Por ejemplo: 30 días, contado."
 
 
 async def _step_nuevo_pago(chat_id: int, flow: dict, texto: str) -> str:
@@ -496,17 +495,16 @@ async def _step_nuevo_pago(chat_id: int, flow: dict, texto: str) -> str:
     flow["proveedor_nombre"] = nuevo["nombre"]
     flow["forma_pago"] = nuevo["forma_pago"]  # se podrá sobrescribir después
     flow["step"] = "cabecera"
-    return f"Proveedor nuevo «{nuevo['nombre']}».\n\n" + _pedir_cabecera(nuevo["nombre"])
+    return _pedir_cabecera(nuevo["nombre"])
 
 
 # ── Paso 3: cabecera (número + fecha) ───────────────────────────────────────────
 
 def _pedir_cabecera(proveedor_nombre: str) -> str:
     return (
-        f"Proveedor: {proveedor_nombre}.\n\n"
-        "¿Número de albarán y fecha?\n"
-        "Escríbelos así: 3950 / 04-05-2026\n"
-        "(o solo la fecha si no hay número)"
+        f"<b>{_h(proveedor_nombre)}</b>\n"
+        "¿Número de albarán y fecha? Así: 3950 / 04-05-2026\n"
+        "Si no hay número, solo la fecha."
     )
 
 
@@ -518,7 +516,7 @@ def _step_cabecera(flow: dict, texto: str) -> str:
         flow["step"] = "productos"
         return _pedir_productos()
     flow["step"] = "fecha"
-    return "No he reconocido la fecha. Escríbela así: 04-05-2026 (o «4 mayo 2026»)."
+    return "No he entendido la fecha. Escríbela así: 04-05-2026, o «4 mayo 2026», o «hoy»."
 
 
 def _step_fecha(flow: dict, texto: str) -> str:
@@ -528,7 +526,7 @@ def _step_fecha(flow: dict, texto: str) -> str:
         return _pedir_productos()
     fecha = _parsear_fecha(texto)
     if not fecha:
-        return "Sigo sin entender la fecha. Prueba con 04-05-2026 o «4 de mayo de 2026»."
+        return "Sigo sin entender la fecha. Prueba con 04-05-2026, o escribe «hoy»."
     flow["fecha"] = fecha
     flow["step"] = "productos"
     return _pedir_productos()
@@ -538,14 +536,10 @@ def _step_fecha(flow: dict, texto: str) -> str:
 
 def _pedir_productos() -> str:
     return (
-        "Ahora los productos. Mándalos todos en un mismo mensaje, uno por línea, "
-        "con nombre, cantidad y precio:\n\n"
-        "Pollos 15,4 2,75\n"
-        "Pechugas 3,2 5,70\n"
-        "FIN\n\n"
-        "Si no puedes leer los productos: SIN DETALLE 133,67 (el total del albarán).\n"
-        "Más opciones: /corregir borra el último · CABECERA vuelve atrás · "
-        "nombre | cantidad | tarifa | descuento | neto | importe si el papel trae todas las columnas."
+        "<b>Los productos</b> · todos en un mensaje, uno por línea: nombre, cantidad y precio.\n\n"
+        "<code>Pollos 15,4 2,75\nPechugas 3,2 5,70\nFIN</code>\n\n"
+        "Si no se leen: <code>SIN DETALLE 133,67</code> con el total del albarán.\n"
+        "Con todas las columnas: nombre | cantidad | tarifa | descuento | neto | importe."
     )
 
 
@@ -566,13 +560,9 @@ def _step_sin_detalle(flow: dict, importe: float) -> str:
     }]
     flow["step"] = "total"
     return (
-        f"Guardado como una sola línea de {_fmt_importe(importe)} «{LINEA_SIN_DETALLAR}».\n"
-        "Este albarán contará para el gasto por proveedor y por fecha, pero no para "
-        "las consultas por producto.\n\n"
-        "¿Lleva IVA?\n"
-        "• OK — ese importe es el total y no hay IVA.\n"
-        "• IVA 13,37 — se añade a lo anterior.\n"
-        "• 147,04 — total final; la diferencia se tratará como IVA."
+        f"✓ <b>{_fmt_importe(importe)}</b> · una sola línea «{LINEA_SIN_DETALLAR}»\n"
+        "Cuenta para el gasto por proveedor y fecha, no para las consultas por producto.\n\n"
+        "¿Lleva IVA? Pulsa un botón, o escribe el IVA (IVA 13,37) o el total final (147,04)."
     )
 
 
@@ -611,13 +601,10 @@ def _leer_lineas_de_productos(texto: str) -> tuple[list[dict], list[str]]:
 def _pedir_totales(flow: dict) -> str:
     total = _total_lineas(flow)
     return (
-        f"Base calculada de las líneas: {_fmt_importe(total)}\n\n"
-        "Escribe una de estas opciones:\n"
-        "• OK — no hay IVA y el total coincide.\n"
-        "• IVA 3,78 — añade ese IVA a la base.\n"
-        "• 98,43 — total final; la diferencia se tratará como IVA.\n"
-        "• 94,65 / 3,78 / 98,43 — BASE / IVA / TOTAL.\n\n"
-        "Si falta un porte, envase u otro cargo, escribe ATRÁS y añádelo como producto."
+        f"<b>Base {_fmt_importe(total)}</b> · suma de las líneas\n"
+        "¿Lleva IVA? Pulsa un botón, o escribe el IVA (IVA 3,78), el total final (98,43) "
+        "o BASE / IVA / TOTAL.\n"
+        "Si falta un porte o un envase, vuelve atrás y añádelo como producto."
     )
 
 
@@ -633,7 +620,7 @@ def _step_productos(flow: dict, texto: str) -> str:
     if sin_detalle:
         importe = _num(sin_detalle.group("total"))
         if importe is None or importe <= 0:
-            return "Necesito el importe total del albarán. Por ejemplo: SIN DETALLE 133,67"
+            return "Necesito el importe total. Por ejemplo: <code>SIN DETALLE 133,67</code>"
         return _step_sin_detalle(flow, importe)
 
     termina = any(
@@ -644,31 +631,27 @@ def _step_productos(flow: dict, texto: str) -> str:
 
     if not reconocidas and not termina:
         return (
-            "No he entendido ninguna línea. Cada producto va en su renglón, así:\n"
-            "Tomate entero 12 1,81\n"
-            "o con todas las columnas: nombre | cantidad | tarifa | descuento | neto | importe"
+            "No he entendido ninguna línea. Cada producto en su renglón, así:\n"
+            "<code>Tomate entero 12 1,81</code>"
         )
 
     # Lo entendido se queda; solo se vuelve a preguntar por lo que falló. Rechazar
     # el mensaje entero por un renglón obligaría a reescribir los buenos.
     aviso = ""
     if rechazadas:
-        listado = "\n".join(f"   {renglon}" for renglon in rechazadas[:5])
+        listado = "\n".join(f"   {_h(renglon)}" for renglon in rechazadas[:5])
         aviso = (
-            f"\n\n⚠️ Esto no lo he entendido y NO se ha guardado:\n{listado}\n"
+            f"\n\n⚠️ <b>Esto no lo he entendido</b> y no se ha guardado:\n{listado}\n"
             "Vuelve a escribirlo como: nombre cantidad precio"
         )
 
     if termina and not rechazadas:
         if not flow["lineas"]:
-            return "No has añadido ningún producto todavía. Añade al menos uno o escribe /cancelar."
+            return "Aún no hay ningún producto. Añade al menos uno, o cancela."
         flow["step"] = "total"
         return _resumen_de_lineas(flow, reconocidas) + "\n\n" + _pedir_totales(flow)
 
-    return (
-        _resumen_de_lineas(flow, reconocidas) + aviso
-        + "\n\nAñade más, o FIN para terminar."
-    )
+    return _resumen_de_lineas(flow, reconocidas) + aviso + "\n\nAñade más, o FIN para terminar."
 
 
 def _resumen_de_lineas(flow: dict, nuevas: list[dict]) -> str:
@@ -676,13 +659,14 @@ def _resumen_de_lineas(flow: dict, nuevas: list[dict]) -> str:
     if not nuevas:
         return "No he añadido ninguna línea nueva."
     detalle = "\n".join(
-        f"✓ {l['nombre']} × {_cant(l['cantidad'])} a {_fmt_importe(l['precio'])}"
+        f"✓ {_h(l['nombre'])} — {_cant(l['cantidad'])} × {_fmt_importe(l['precio'])}"
         f" = {_fmt_importe(l['importe'])}"
         for l in nuevas
     )
     if len(flow["lineas"]) == len(nuevas):
         return detalle
-    return f"{detalle}\n\nLlevas {len(flow['lineas'])} productos, {_fmt_importe(_total_lineas(flow))}."
+    n = len(flow["lineas"])
+    return f"{detalle}\n\nLlevas {n} producto{'s' if n != 1 else ''} · <b>{_fmt_importe(_total_lineas(flow))}</b>"
 
 
 def corregir_ultimo(chat_id: int) -> str:
@@ -696,7 +680,7 @@ def corregir_ultimo(chat_id: int) -> str:
     if not flow["lineas"]:
         return "No hay productos que borrar todavía."
     eliminado = flow["lineas"].pop()
-    return f"Eliminado: {eliminado['nombre']}. Vuelve a escribir el producto correcto, o FIN."
+    return f"Quitado: {_h(eliminado['nombre'])}. Escribe el producto correcto, o FIN."
 
 
 def _cant(valor: float) -> str:
@@ -709,21 +693,20 @@ def _cant(valor: float) -> str:
 def _step_total(flow: dict, texto: str) -> str:
     if texto.casefold() in {"atrás", "atras", "productos"}:
         flow["step"] = "productos"
-        return "Vuelve a añadir el cargo como una línea (por ejemplo: Portes, 1, 4,50). Escribe FIN al terminar."
+        return "Añade el cargo como una línea más, por ejemplo: Portes 1 4,50. Escribe FIN al terminar."
 
     suma_lineas = _total_lineas(flow)
     totales = _parsear_totales(texto, suma_lineas)
     if totales is None:
         return (
-            "Los importes no cuadran. La BASE debe coincidir con las líneas y BASE + IVA = TOTAL.\n"
-            f"Base de líneas: {_fmt_importe(suma_lineas)}.\n"
-            "Usa OK, IVA 3,78, un total final, o BASE / IVA / TOTAL."
+            f"Eso no cuadra con la base de {_fmt_importe(suma_lineas)}. "
+            "Escribe el IVA (IVA 3,78), el total final, o BASE / IVA / TOTAL."
         )
     base, iva, total = totales
     flow["base_manual"] = base
     flow["iva_manual"] = iva
     flow["total_manual"] = total
-    cuadre = f"Cuadre: {_fmt_importe(base)} + IVA {_fmt_importe(iva)} = {_fmt_importe(total)}.\n\n"
+    cuadre = f"✓ {_fmt_importe(base)} + IVA {_fmt_importe(iva)} = <b>{_fmt_importe(total)}</b>\n\n"
     return cuadre + _pedir_forma_pago(flow)
 
 
@@ -737,17 +720,11 @@ def _pedir_forma_pago(flow: dict) -> str:
         flow["step"] = "foto" if not (
             flow.get("_imagen_bytes") or flow.get("_existing_evidence")
         ) else "confirmacion"
-        cabecera = f"Forma de pago: {flow['forma_pago']} (la habitual de este proveedor).\n\n"
         if flow["step"] == "confirmacion":
-            return cabecera + _resumen(flow)
-        return cabecera + (
-            "¿Quieres añadir una foto del albarán para archivo?\n"
-            "Mándala ahora o escribe NO."
-        )
+            return _resumen(flow)
+        return "¿Una foto del albarán para el archivo? Mándala ahora, o pulsa No."
     flow["step"] = "forma_pago"
-    return (
-        "¿Forma de pago? (ej: 15 días, 30 días, contado)\nO escribe NO si no aplica."
-    )
+    return "¿Forma de pago? Por ejemplo: 30 días, contado. O pulsa No."
 
 
 def _step_forma_pago(flow: dict, texto: str) -> str:
@@ -758,10 +735,7 @@ def _step_forma_pago(flow: dict, texto: str) -> str:
         flow["step"] = "confirmacion"
         return _resumen(flow)
     flow["step"] = "foto"
-    return (
-        "¿Quieres añadir una foto del albarán para archivo?\n"
-        "Mándala ahora o escribe NO."
-    )
+    return "¿Una foto del albarán para el archivo? Mándala ahora, o pulsa No."
 
 
 # ── Paso 6: foto opcional ───────────────────────────────────────────────────────
@@ -770,7 +744,7 @@ def _step_foto_texto(flow: dict, texto: str) -> str:
     if texto.lower() in ("no", "n"):
         flow["step"] = "confirmacion"
         return _resumen(flow)
-    return "Manda la foto del albarán, o escribe NO para continuar sin foto."
+    return "Manda la foto, o pulsa No para seguir sin ella."
 
 
 async def manejar_foto(chat_id: int, imagen_bytes: bytes) -> str | None:
@@ -799,33 +773,29 @@ def _resumen(flow: dict) -> str:
     base = flow["base_manual"] if flow["base_manual"] is not None else _total_lineas(flow)
     iva = flow["iva_manual"] if flow["iva_manual"] is not None else 0.0
     total = flow["total_manual"] if flow["total_manual"] is not None else base + iva
-    cabecera = [flow["proveedor_nombre"]]
+    from .review_service import fecha_humana
+
+    quien = [_h(flow["proveedor_nombre"]), fecha_humana(flow["fecha"])]
     if flow["numero_albaran"]:
-        cabecera.append(f"Nº {flow['numero_albaran']}")
-    cabecera.append(flow["fecha"])
+        quien.append(f"nº {_h(flow['numero_albaran'])}")
+    n = len(flow["lineas"])
+    cuanto = f"{_fmt_importe(base)} + IVA {_fmt_importe(iva)}" if iva else "sin IVA"
+    extras = [f"{n} línea{'s' if n != 1 else ''}"]
     if flow["forma_pago"]:
-        cabecera.append(flow["forma_pago"])
-    lineas = [
-        "Resumen del albarán:",
-        " | ".join(cabecera),
-        f"{len(flow['lineas'])} producto" + ("s" if len(flow["lineas"]) != 1 else ""),
-        f"Base: {_fmt_importe(base)} + IVA: {_fmt_importe(iva)} = Total: {_fmt_importe(total)}",
-        "",
-        "Líneas:",
-    ]
-    for l in flow["lineas"]:
-        if l.get("entrada_detallada"):
-            lineas.append(
-                f" · {l['nombre']} × {_cant(l['cantidad'])} | tarifa {_fmt_importe(l['precio_tarifa'])} "
-                f"− {_cant(l['descuento_pct'])}% → neto {_fmt_importe(l['precio_neto_observado'])} "
-                f"= {_fmt_importe(l['importe'])}"
-            )
-        else:
-            lineas.append(f" · {l['nombre']} × {_cant(l['cantidad'])} a {_fmt_importe(l['precio'])}")
+        extras.append(_h(flow["forma_pago"]))
     if flow.get("imagen_url") or flow.get("_imagen_bytes") or flow.get("_existing_evidence"):
-        lineas.append("📎 Con foto adjunta.")
-    lineas.append("")
-    lineas.append("Escribe OK para guardar o /cancelar para abortar.")
+        extras.append("📎 con foto")
+    lineas = [
+        "✅ <b>Listo para guardar</b>",
+        " · ".join(quien),
+        f"<b>{_fmt_importe(total)}</b>  {cuanto} · {' · '.join(extras)}",
+        "",
+    ]
+    for i, l in enumerate(flow["lineas"], 1):
+        precio = _fmt_importe(l["precio"])
+        if l.get("entrada_detallada"):
+            precio += f" (tarifa {_fmt_importe(l['precio_tarifa'])} −{_cant(l['descuento_pct'])} %)"
+        lineas.append(f"{i} · {_h(l['nombre'])} — {_cant(l['cantidad'])} × {precio} = {_fmt_importe(l['importe'])}")
     return "\n".join(lineas)
 
 
@@ -833,23 +803,23 @@ async def _step_confirmacion(chat_id: int, flow: dict, texto: str) -> str:
     if texto.lower() == "nuevo":
         flow["_duplicate_override"] = True
     elif texto.lower() != "ok":
-        return "Escribe OK para guardar el albarán o /cancelar para abortar."
+        return "Pulsa ✅ Guardar, o cancela."
     try:
         resultado = await _insertar(flow)
     except Exception as e:
         logger.error("Error insertando albarán manual: %s", e, exc_info=True)
         flow["timestamp"] = datetime.now()
         return (
-            "No se ha guardado el albarán. Tus datos siguen disponibles durante "
-            "15 minutos: escribe OK para reintentar o /cancelar."
+            "❌ <b>No se ha guardado</b>\nTus datos siguen aquí 15 minutos: "
+            "pulsa ✅ Guardar para reintentar, o cancela."
         )
 
     if resultado.get("probable_duplicate"):
         duplicate = resultado["dup"]
         return (
-            "Posible duplicado: ya existe un albarán del mismo proveedor, fecha y total "
-            f"(Nº {duplicate.get('numero_albaran') or 'sin número'}).\n"
-            "Si es otra entrega legítima escribe NUEVO; si no, usa /cancelar."
+            "⚠️ <b>Se parece a uno que ya tienes</b>\n"
+            f"Mismo proveedor, fecha y total (nº {_h(duplicate.get('numero_albaran') or 'sin número')}).\n"
+            "Si es otra entrega, escribe NUEVO; si no, cancela."
         )
 
     _manual_flows.pop(chat_id, None)
@@ -857,18 +827,12 @@ async def _step_confirmacion(chat_id: int, flow: dict, texto: str) -> str:
         dup = resultado["dup"]
         fecha = (dup.get("creado_en") or "")[:10]
         return (
-            "Este albarán ya estaba registrado (mismo proveedor, fecha y total).\n"
-            f"No se ha duplicado. Original: Nº {dup.get('numero_albaran') or 'sin número'}"
-            f"{f', registrado el {fecha}' if fecha else ''}."
+            "⚠️ <b>Ya estaba registrado</b>\n"
+            f"Mismo proveedor, fecha y total: nº {_h(dup.get('numero_albaran') or 'sin número')}"
+            f"{f', el {fecha}' if fecha else ''}. No se ha duplicado."
         )
-    total = resultado["total"]
-    return (
-        f"✓ Albarán manual guardado — {flow['proveedor_nombre']}\n"
-        f"{len(flow['lineas'])} producto"
-        + ("s" if len(flow["lineas"]) != 1 else "")
-        + f" | Total: {_fmt_importe(total)}\n"
-        "Registrado como entrada manual."
-    )
+    from .pantallas import texto_guardado
+    return texto_guardado(flow["proveedor_nombre"], resultado["total"], manual=True)
 
 
 async def _insertar(flow: dict) -> dict:

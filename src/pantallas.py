@@ -96,6 +96,13 @@ def teclado_no_es_albaran(ingestion_id: str) -> InlineKeyboardMarkup:
     ]])
 
 
+def teclado_guardado(ingestion_id: str) -> InlineKeyboardMarkup:
+    """Tras guardar, la única acción que tiene sentido: volver a abrirlo."""
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton("↩️ Reabrir para corregir", callback_data=f"rv:reopen:{ingestion_id}"),
+    ]])
+
+
 def teclado_volver(callback: str, texto: str = "← Volver") -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([[InlineKeyboardButton(texto, callback_data=callback)]])
 
@@ -115,7 +122,10 @@ def texto_guardado(proveedor: str | None, total: Any, *, manual: bool = False) -
         importe = f"{float(total):,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
     except (TypeError, ValueError):
         importe = "sin total"
-    nota = "Registrado como entrada manual." if manual else "Ya cuenta para las consultas."
+    nota = (
+        "Registrado como entrada manual. Para cambiarlo: /anular y otra entrada."
+        if manual else "Ya cuenta para las consultas. Si ves un error, reábrelo."
+    )
     return f"✅ <b>Guardado</b>\n{quien} · {importe}\n\n{nota}"
 
 

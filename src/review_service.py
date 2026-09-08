@@ -766,7 +766,7 @@ async def approve_all(
         return await db.aceptar_y_confirmar_candidato_atomico(
             ingestion_id=ingestion_id,
             candidate_artifact_id=view.candidate_artifact_id,
-            idempotency_key=ingestion["idempotency_key"], actor_id=str(user_id),
+            idempotency_key=clave_de_confirmacion(ingestion), actor_id=str(user_id),
             albaran=view.candidate["header"], lineas=view.candidate["lines"],
         )
     except Exception:
@@ -776,6 +776,49 @@ async def approve_all(
             actor_type="telegram_user", actor_id=str(user_id),
         )
         raise
+
+
+def clave_de_confirmacion(ingestion: dict[str, Any]) -> str:
+    """La clave de idempotencia de ESTA confirmación.
+
+    La primera vez es la de la ingesta. Tras reabrir, la original ya está usada
+    con otro contenido (y la base de datos lo rechaza, con razón), así que cada
+    revisión lleva su número: «…#r2», «…#r3».
+    """
+    revision = int(((ingestion.get("metadata") or {}).get("revision")) or 1)
+    base = str(ingestion["idempotency_key"])
+    return base if revision <= 1 else f"{base}#r{revision}"
+
+
+def es_reabrible(ingestion: dict[str, Any]) -> bool:
+    """Solo lo que vino del OCR tiene candidato al que volver; lo que se metió
+    a mano se corrige con /anular y otra entrada manual."""
+    metadata = ingestion.get("metadata") or {}
+    return bool(metadata.get("candidate_artifact_id")) and str(ingestion.get("source_type") or "") != "manual"
+
+
+async def reabrir_albaran_guardado(reference: str, user_id: int) -> ReviewView:
+    """Deshacer después de guardar: el albarán vuelve a revisión para corregirlo.
+
+    El confirmado se archiva —nunca se edita ni se borra— y la foto vuelve a la
+    pantalla de revisión con su candidato, donde ya funcionan «✏️ Corregir un
+    dato», «↩️ Deshacer» y «✅ Confirmar». Al confirmar se guarda como una
+    versión nueva. Antes esto era /anular más volver a subir la foto.
+    """
+    ingestion = await db.buscar_ingestion_por_referencia(reference, user_id)
+    if not ingestion:
+        raise ValueError("Referencia no encontrada o ambigua")
+    if str(ingestion.get("status")) != "confirmed":
+        raise ValueError("Ese albarán no está guardado; no hay nada que reabrir")
+    if not es_reabrible(ingestion):
+        raise ValueError(
+            "Ese albarán se metió a mano y no tiene lectura a la que volver. "
+            f"Archívalo con «/anular {reference} motivo» y vuelve a introducirlo."
+        )
+    await db.reabrir_albaran(ingestion["id"], user_id, "reabierto desde Telegram para corregir")
+    ingestion = await db.obtener_ingestion(ingestion["id"]) or ingestion
+    candidate, _ = await load_candidate(ingestion["id"])
+    return await _publicar_candidato(ingestion, copy.deepcopy(candidate), "↩️ Reabierto para corregir", user_id)
 
 
 async def reject_ingestion(
@@ -1614,8 +1657,8 @@ async def correct_candidate(reference: str, user_id: int, correction_args: list[
         raise ValueError("Referencia no encontrada o ambigua")
     if str(ingestion.get("status")) in _ESTADOS_CERRADOS:
         raise ValueError(
-            "Ese albarán ya está cerrado y no se puede corregir desde aquí. "
-            f"Archívalo con «/anular {reference} motivo» y vuelve a subir la foto."
+            "Ese albarán ya está guardado. Pulsa «↩️ Reabrir para corregir» en su "
+            "mensaje de guardado, o escribe /reabrir con su referencia."
         )
     ingestion_id = ingestion["id"]
     candidate, _ = await load_candidate(ingestion_id)
