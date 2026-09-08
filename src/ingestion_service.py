@@ -29,6 +29,10 @@ from .albaran_processor import (
     _verificar_blacklist,
 )
 from .config import settings
+from .product_names import (
+    candidato_identidad, codigo_observado, normalizar_codigo_proveedor,
+    normalizar_nombre_producto,
+)
 from .spanish_tax_id import is_valid_spanish_tax_id, normalize_tax_id
 
 logger = logging.getLogger(__name__)
@@ -702,6 +706,85 @@ def _amount_is_visible(value: Any, ocr_text: str) -> bool:
     return any(variant in compact for variant in variants)
 
 
+def _nombre_ficha(ficha: dict[str, Any]) -> str:
+    variantes = [v for v in (ficha.get("variantes") or []) if isinstance(v, str) and v.strip()]
+    return variantes[0] if variantes else str(ficha.get("nombre_normalizado") or "")
+
+
+def _ficha_por_nombre(nombre_norm: str, fichas: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for ficha in fichas:
+        if ficha.get("nombre_normalizado") == nombre_norm:
+            return ficha
+        if any(normalizar_nombre_producto(v) == nombre_norm for v in (ficha.get("variantes") or [])
+               if isinstance(v, str)):
+            return ficha
+    return None
+
+
+async def _asignar_identidades(candidate: dict[str, Any], ocr_text: str) -> list[ValidationIssue]:
+    """Decide, línea a línea, a qué producto del proveedor corresponde cada compra.
+
+    Espejo de `resolver_producto_catalogo_v1`: código impreso, alias decidido,
+    nombre idéntico. Lo que la base no puede decidir sola —un parecido fuerte
+    con UNA ficha— aquí se convierte en pregunta para quien revisa; nunca en
+    fusión. El resultado queda en `decisiones.identidad` de cada línea y la
+    base lo respeta al confirmar.
+    """
+    issues: list[ValidationIssue] = []
+    header = candidate.get("header") or {}
+    proveedor = await db.buscar_proveedor(header.get("proveedor_nif"), header.get("proveedor_nombre"))
+    fichas = await db.listar_catalogo_proveedor(proveedor["id"]) if proveedor else []
+    alias = await db.listar_alias_proveedor(proveedor["id"]) if proveedor else {}
+    for index, line in enumerate(candidate.get("lines") or [], start=1):
+        bruto = line.get("codigo_proveedor")
+        codigo = normalizar_codigo_proveedor(bruto) if codigo_observado(
+            bruto, ocr_text, line.get("numero_lote")
+        ) else None
+        if bruto and not codigo:
+            # Un código que no está impreso no identifica nada: se descarta y se
+            # deja constancia, sin pedirle a nadie que lo revise.
+            issues.append(ValidationIssue(
+                "supplier_code_not_observed", "El código de artículo no aparece en el OCR; se ignora.",
+                severity="info", field="codigo_proveedor", line_index=index,
+                observed=bruto, expected=None,
+            ))
+        line["codigo_proveedor"] = codigo
+        nombre = line.get("descripcion_limpia") or line.get("descripcion_original") or ""
+        nombre_norm = normalizar_nombre_producto(nombre)
+        identidad: dict[str, Any] = {"codigo_proveedor": codigo, "metodo": "nuevo"}
+        if proveedor:
+            identidad["proveedor_id"] = proveedor["id"]
+            por_codigo = next(
+                (f for f in fichas if codigo and f.get("codigo_proveedor") == codigo), None
+            )
+            if por_codigo is not None:
+                identidad.update(producto_catalogo_id=por_codigo["id"], metodo="codigo",
+                                 nombre_ficha=_nombre_ficha(por_codigo))
+            elif nombre_norm in alias:
+                elegida = alias[nombre_norm]
+                if elegida:
+                    identidad.update(producto_catalogo_id=elegida, metodo="alias")
+                else:
+                    identidad["metodo"] = "alias_negativo"  # una persona dijo "es otro"
+            elif (exacta := _ficha_por_nombre(nombre_norm, fichas)) is not None:
+                identidad.update(producto_catalogo_id=exacta["id"], metodo="nombre",
+                                 nombre_ficha=_nombre_ficha(exacta))
+            else:
+                parecida = candidato_identidad(nombre, fichas)
+                if parecida is not None:
+                    identidad["candidato"] = {
+                        "producto_catalogo_id": parecida["id"], "nombre": _nombre_ficha(parecida),
+                    }
+                    issues.append(ValidationIssue(
+                        "product_identity_candidate",
+                        "Parece un producto que ya se compra a este proveedor; falta confirmarlo.",
+                        severity="warning", field="producto_catalogo_id", line_index=index,
+                        observed=nombre, expected=identidad["candidato"],
+                    ))
+        line.setdefault("decisiones", {})["identidad"] = identidad
+    return issues
+
+
 def _compuesto_de_tramos_visibles(
     field: str, header: dict[str, Any], ocr_text: str,
 ) -> dict[str, Any] | None:
@@ -844,6 +927,7 @@ WARNING_REASONS = {
     "header_value_not_observed",
     "totales_sumados_de_lineas",
     "supplier_tax_id_invalid",
+    "product_identity_candidate",
 }
 
 
@@ -1028,7 +1112,11 @@ async def process_ingestion(ingestion_id: str, *, attempt: int = 1) -> Candidate
         document_is_handwritten=classification.handwritten is not False,
         ocr_confidence=ocr.confidence,
     )
-    provenance_issues = _provenance_issues(candidate) + _header_provenance_issues(candidate, ocr.text)
+    provenance_issues = (
+        _provenance_issues(candidate)
+        + _header_provenance_issues(candidate, ocr.text)
+        + await _asignar_identidades(candidate, ocr.text)
+    )
     if provenance_issues:
         # Una nota informativa se conserva en el informe (queda en el artefacto y
         # en el resumen), pero no convierte un candidato limpio en revisable.

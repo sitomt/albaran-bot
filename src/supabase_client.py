@@ -497,6 +497,85 @@ async def resolver_revisiones_abiertas(
     return count
 
 
+async def buscar_productos_catalogo(tokens: list[str]) -> list[dict]:
+    """Productos cuyo nombre normalizado contiene todas las palabras buscadas.
+
+    El catálogo guarda el nombre sin acentos ni plurales (migración 012), y las
+    palabras llegan normalizadas igual: "anchoa" encuentra "Anchoa Cantábrica"
+    y "Anchoas Cantabrico" por igual, sin depender de cómo lo escribió el modelo.
+    """
+    if not tokens:
+        return []
+    client = await get_client()
+    query = client.table("productos_catalogo").select(
+        "id,nombre_normalizado,variantes,proveedor_id,unidad_base,"
+        "precio_ultima_compra,precio_medio_historico,ultima_compra_fecha"
+    )
+    for token in tokens[:8]:
+        # Cada palabra es un filtro AND sobre el nombre canónico y todas las
+        # variantes vistas (migración 013). PostgREST codifica el valor y solo
+        # nosotros añadimos los comodines.
+        query = query.ilike("nombres_busqueda", f"%{token}%")
+    res = await query.limit(200).execute()
+    return _safe_data(res, many=True)
+
+
+async def buscar_proveedor(nif: str | None, nombre: str | None) -> dict | None:
+    """El proveedor al que pertenece un candidato, por NIF o, si no, por nombre.
+
+    Mismo criterio que `confirm_albaran_v1`: así lo que Python propone en
+    revisión coincide con lo que la base resolverá al confirmar.
+    """
+    from .spanish_tax_id import normalize_tax_id
+
+    client = await get_client()
+    nif_norm = normalize_tax_id(nif) if nif else ""
+    if nif_norm:
+        res = await client.table("proveedores").select("id,nombre,nif").eq(
+            "nif_normalizado", nif_norm
+        ).limit(1).execute()
+        rows = _safe_data(res, many=True)
+        if rows:
+            return rows[0]
+    if nombre and nombre.strip():
+        res = await client.table("proveedores").select("id,nombre,nif").eq(
+            "nombre_normalizado", nombre.strip().lower()
+        ).order("creado_en").limit(1).execute()
+        rows = _safe_data(res, many=True)
+        if rows:
+            return rows[0]
+    return None
+
+
+async def listar_catalogo_proveedor(proveedor_id: str) -> list[dict]:
+    client = await get_client()
+    res = await client.table("productos_catalogo").select(
+        "id,nombre_normalizado,variantes,codigo_proveedor,unidad_base,ultima_compra_fecha"
+    ).eq("proveedor_id", proveedor_id).limit(1000).execute()
+    return _safe_data(res, many=True)
+
+
+async def listar_alias_proveedor(proveedor_id: str) -> dict[str, str | None]:
+    """nombre_normalizado -> ficha elegida, o None si una persona dijo "es otro"."""
+    client = await get_client()
+    res = await client.table("producto_alias").select(
+        "nombre_normalizado,producto_catalogo_id"
+    ).eq("proveedor_id", proveedor_id).limit(2000).execute()
+    return {r["nombre_normalizado"]: r.get("producto_catalogo_id") for r in _safe_data(res, many=True)}
+
+
+async def decidir_alias_producto(
+    *, proveedor_id: str, nombre: str, producto_catalogo_id: str | None,
+    actor_id: str, motivo: str | None = None,
+) -> dict:
+    client = await get_client()
+    res = await client.rpc("decidir_alias_producto_v1", {
+        "p_proveedor_id": proveedor_id, "p_nombre": nombre,
+        "p_producto_id": producto_catalogo_id, "p_actor_id": actor_id, "p_motivo": motivo,
+    }).execute()
+    return _safe_data(res) or {}
+
+
 async def buscar_artefacto_ocr_reutilizable(ingestion_id: str) -> dict | None:
     """Devuelve el OCR ya pagado de un intento anterior, si lo hay.
 

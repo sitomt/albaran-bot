@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import supabase_client as db
@@ -243,6 +243,8 @@ def _friendly_warning_sentences(reviews: list[dict], lines: list[dict]) -> list[
     header_fields: list[str] = []
     for item in reviews:
         reason = str(item.get("reason_code") or "")
+        if reason == "product_identity_candidate":
+            continue  # tiene su propia tarjeta con botones; no se repite en prosa
         if reason == "header_value_not_observed":
             field = _HEADER_FIELD_FRIENDLY.get(str(item.get("field_name") or ""))
             if field and field not in header_fields:
@@ -306,6 +308,7 @@ REASON_LABELS = {
     "supplier_tax_id_invalid": "El NIF/CIF leído no supera el dígito de control",
     "human_confirmation_required": "Falta la confirmación de un propietario",
     "probable_duplicate": "Hay otro albarán parecido que debes comparar",
+    "product_identity_candidate": "Parece un producto que ya se compra a este proveedor",
 }
 
 
@@ -384,6 +387,68 @@ def _line_summary(index: int, line: dict[str, Any]) -> str:
     return "\n".join(parts)
 
 
+def preguntas_de_identidad(
+    reviews: list[dict], lines: list[dict], header: dict[str, Any],
+) -> list[dict[str, Any]]:
+    preguntas = []
+    for item in reviews:
+        if item.get("reason_code") != "product_identity_candidate" or item.get("status") != "open":
+            continue
+        propuesta = item.get("proposed_value") or item.get("calculated_value") or {}
+        if not isinstance(propuesta, dict):
+            continue
+        line_no = str(item.get("entity_key") or "")
+        nombre = str(item.get("observed_value") or "")
+        if line_no.isdigit() and 0 < int(line_no) <= len(lines):
+            nombre = lines[int(line_no) - 1].get("descripcion_limpia") or nombre
+        preguntas.append({
+            "review_id": item.get("id"), "line_no": line_no, "nombre": nombre,
+            "producto_catalogo_id": propuesta.get("producto_catalogo_id"),
+            "nombre_ficha": propuesta.get("nombre") or "ese producto",
+            "proveedor": header.get("proveedor_nombre") or "este proveedor",
+        })
+    return preguntas
+
+
+async def decidir_identidad(
+    ingestion_id: str, user_id: int, review_ref: str, *, es_mismo: bool,
+) -> ReviewView:
+    """Una persona responde "es el mismo" o "es otro"; queda como alias del
+    proveedor para siempre, y el aviso se cierra."""
+    await _owned_ingestion(ingestion_id, user_id)
+    candidate, _ = await load_candidate(ingestion_id)
+    reviews = await db.listar_revisiones_ingestion(ingestion_id, only_open=True)
+    item = next(
+        (r for r in reviews if str(r.get("id", "")).startswith(review_ref.lower())
+         and r.get("reason_code") == "product_identity_candidate"), None,
+    )
+    if item is None:
+        raise ValueError("Esa pregunta ya no está pendiente")
+    line_no = int(item["entity_key"])
+    line = candidate["lines"][line_no - 1]
+    identidad = (line.get("decisiones") or {}).get("identidad") or {}
+    proveedor_id = identidad.get("proveedor_id")
+    propuesta = item.get("proposed_value") or {}
+    if not proveedor_id:
+        raise ValueError("No sé a qué proveedor pertenece este producto")
+    elegida = propuesta.get("producto_catalogo_id") if es_mismo else None
+    await db.decidir_alias_producto(
+        proveedor_id=proveedor_id, nombre=line.get("descripcion_limpia") or "",
+        producto_catalogo_id=elegida, actor_id=f"telegram_user:{user_id}",
+        motivo="revisión de albarán " + ingestion_id[:8],
+    )
+    await db.resolver_revision(
+        item["id"], status="accepted" if es_mismo else "rejected",
+        accepted_value=elegida, resolved_by=f"telegram_user:{user_id}",
+        note="Mismo producto" if es_mismo else "Producto distinto",
+    )
+    view = await build_review_view(ingestion_id, user_id)
+    return replace(view, ultimo_cambio=(
+        f"Línea {line_no}: anotado como el mismo producto que «{propuesta.get('nombre')}»."
+        if es_mismo else f"Línea {line_no}: anotado como producto distinto."
+    ))
+
+
 def _tax_id_summary(header: dict[str, Any]) -> str:
     decision = (header.get("decisiones") or {}).get("proveedor_nif") or {}
     observed = decision.get("observed")
@@ -408,6 +473,8 @@ class ReviewView:
     # releer todo el albarán para comprobar que se tocó lo que se quería tocar,
     # y esconde lo que el cambio arrastró (el importe recalculado, por ejemplo).
     ultimo_cambio: str = ""
+    # Productos que parecen repetidos del mismo proveedor y esperan un "sí/no".
+    identity_questions: list[dict[str, Any]] = field(default_factory=list, repr=False, compare=False)
 
 
 def _correction_hint(reference: str, reviews: list[dict], hard_reasons: set[str]) -> str | None:
@@ -473,6 +540,15 @@ async def build_review_view(ingestion_id: str, user_id: int) -> ReviewView:
     notas = notas_informativas(lines)
     if notas:
         text.extend(["", *notas])
+    preguntas = preguntas_de_identidad(reviews, lines, header)
+    if preguntas:
+        text.append("")
+        for q in preguntas:
+            text.append(
+                f"❓ La línea {q['line_no']} ({q['nombre']}) parece el mismo producto que "
+                f"«{q['nombre_ficha']}», que ya le compras a {q['proveedor']}. "
+                "¿Es el mismo? Responde con los botones."
+            )
     vat_details = header.get("detalle_iva") or []
     if vat_details:
         text.extend(["", "IVA:"])
@@ -569,6 +645,7 @@ async def build_review_view(ingestion_id: str, user_id: int) -> ReviewView:
         probable_duplicate="probable_duplicate" in reasons,
         candidate_artifact_id=artifact_id, candidate=candidate,
         open_reviews=reviews,
+        identity_questions=preguntas,
     )
 
 
@@ -1392,6 +1469,15 @@ def _set_correction(candidate: dict[str, Any], args: list[str], user_id: int) ->
             "source": "human_correction", "actor": str(user_id),
             "previous": previous, "accepted": value,
         }
+        if field == "descripcion_limpia":
+            # Con otro nombre, la identidad decidida para el anterior ya no vale:
+            # ni la ficha propuesta ni la elegida. Se conserva el código impreso y
+            # la base vuelve a resolver al confirmar. Nunca se arrastra una
+            # fusión a un producto que la persona acaba de renombrar.
+            identidad = decisions.get("identidad") or {}
+            decisions["identidad"] = {
+                k: v for k, v in identidad.items() if k in ("codigo_proveedor", "proveedor_id")
+            } | {"metodo": "pendiente", "renombrado_desde": previous}
         nota = _recalcular_linea(target, field)
         if nota:
             consecuencias.append(nota)

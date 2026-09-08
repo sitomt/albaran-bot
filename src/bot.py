@@ -631,6 +631,22 @@ def _review_markup(view, ingestion_id: str) -> InlineKeyboardMarkup:
                 "No es duplicado", callback_data=f"rv:notdup:{ingestion_id}{suffix}"
             ),
         ])
+    # Productos que parecen repetidos: un sí/no por línea. Telegram limita el
+    # callback a 64 bytes, así que van referencias cortas (8 caracteres).
+    for q in getattr(view, "identity_questions", [])[:6]:
+        ref = str(q.get("review_id") or "")[:8]
+        if not ref:
+            continue
+        buttons.append([
+            InlineKeyboardButton(
+                f"L{q['line_no']}: sí, es el mismo",
+                callback_data=f"rv:same:{ingestion_id[:8]}:{ref}",
+            ),
+            InlineKeyboardButton(
+                f"L{q['line_no']}: no, es otro",
+                callback_data=f"rv:other:{ingestion_id[:8]}:{ref}",
+            ),
+        ])
     # Arreglos de un toque para lo que bloquea: evitan que la persona tenga que
     # deducir el campo y teclear un /corregir con la sintaxis correcta.
     sugeridas = acciones_sugeridas(view)
@@ -984,6 +1000,15 @@ async def handle_callback(update: Update, context: CallbackContext) -> None:
                 await query.edit_message_text(
                     "Documento marcado como duplicado." if action == "duplicate" else "Documento rechazado."
                 )
+            elif action in {"same", "other"}:
+                ingestion = await db.buscar_ingestion_por_referencia(ingestion_id, user_id)
+                if not ingestion or not expected_artifact:
+                    raise ValueError("No encuentro ese documento")
+                view = await review_service.decidir_identidad(
+                    ingestion["id"], user_id, expected_artifact, es_mismo=action == "same",
+                )
+                await query.edit_message_text(view.ultimo_cambio or "Anotado.")
+                await _send_review_callback(context, chat_id, view, ingestion["id"])
             elif action == "notdup":
                 view = await build_review_view(ingestion_id, user_id)
                 if not expected_artifact or not view.candidate_artifact_id.startswith(
@@ -1134,11 +1159,15 @@ async def handle_text(update: Update, context: CallbackContext) -> None:
     # Consulta en lenguaje natural
     try:
         historial = obtener_historial(chat_id)
-        respuesta = await consultar(texto, historial=historial, user_id=update.effective_user.id)
+        interpretacion: dict = {}
+        respuesta = await consultar(
+            texto, historial=historial, user_id=update.effective_user.id,
+            contexto_salida=interpretacion,
+        )
         await update.message.reply_text(respuesta)
         # Guardar turno solo si la respuesta no fue un error técnico del sistema
         if not respuesta.startswith(("No pude", "Solo puedo", "Sistema temporalmente")):
-            agregar_turno(chat_id, texto, respuesta)
+            agregar_turno(chat_id, texto, respuesta, intent=interpretacion.get("intent"))
     except Exception as e:
         logger.error("Error en consulta: %s", e, exc_info=True)
         await update.message.reply_text("No pude procesar la consulta. Inténtalo de nuevo.")

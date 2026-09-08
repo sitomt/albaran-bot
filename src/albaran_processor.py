@@ -59,6 +59,9 @@ def _normalizar_fecha(v: str | None) -> str | None:
 class LineaAlbaranLLM(BaseModel):
     nombre_producto: str | None = None
     descripcion_original: str | None = None
+    # Código de artículo que imprime el proveedor (TO002, 8437001881031...).
+    # Es SU identificador del producto: estable entre albaranes cuando existe.
+    codigo_proveedor: str | None = None
     cantidad: float | None = None
     unidad: str | None = None
     precio_unitario: float | None = None
@@ -401,6 +404,7 @@ Extrae TODOS los datos del albarán y devuelve JSON con esta estructura exacta:
     {
       "nombre_producto": "nombre del producto",
       "descripcion_original": "descripción completa tal como aparece",
+      "codigo_proveedor": "código de artículo impreso por el proveedor en la línea (columna CÓDIGO, REF., ARTÍCULO o Nº artículo, p.ej. TO002 o 8437001881031), copiado tal cual; null si la línea no lo tiene. NUNCA el lote, la caducidad ni el número de albarán",
       "cantidad": número,
       "bultos": número de piezas/cajas de la columna UDS si además existe una columna KG/KGRS o null,
       "unidad": "kg" | "ud" | "l" | "caja" según corresponda,
