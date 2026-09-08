@@ -54,6 +54,11 @@ logging.basicConfig(
     level=logging.INFO,
 )
 
+# httpx registra la URL completa de cada petición, y la de Telegram lleva el
+# token del bot incrustado en la ruta. A INFO acabaría en claro en los logs.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+
 
 def _usuario_autorizado(update: Update) -> bool:
     """La configuración ya valida una whitelist no vacía; nunca falla abierto."""
