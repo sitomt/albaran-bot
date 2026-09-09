@@ -4,6 +4,7 @@ Punto de entrada del sistema. Arranca con: python src/bot.py
 """
 from __future__ import annotations
 
+import asyncio
 import fcntl
 import logging
 import io
@@ -14,6 +15,7 @@ from datetime import date, datetime, time, timedelta, timezone
 
 import pytz
 from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, InputFile, Update
+from telegram.constants import ChatAction
 from telegram.ext import (
     Application,
     ApplicationBuilder,
@@ -27,7 +29,9 @@ from telegram.ext import (
 from .config import settings
 from . import supabase_client as db
 from . import manual_albaran
-from .query_engine import consultar
+from . import categorias, query_tools
+from .query_engine import consultar, redactar_informe
+from .query_tools import ToolError
 from .queue_manager import start_durable_workers
 from .conversation_history import agregar_turno, obtener_historial, limpiar_historial
 from . import pantallas, review_service
@@ -74,35 +78,53 @@ _last_alert_signature: tuple[str, ...] = ()
 _PRESENTACION = """\
 Gestor de Compras
 
-Mándame fotos de albaranes para registrarlos. También puedo responder cualquier pregunta sobre gastos, precios y proveedores.
+Mándame fotos de albaranes para registrarlos. Y pregúntame lo que quieras sobre tus compras, como se lo preguntarías a un encargado: cuánto llevas gastado, qué ha subido de precio, con quién gastas más, qué le compras a cada proveedor… Puedes seguir la conversación ("¿y el mes pasado?", "desglósamelo por proveedor").
 
-/manual — Registrar un albarán a mano (manuscritos, OCR fallido)
-/estado — Cola de procesamiento
+/ayuda — Ejemplos de preguntas
 /resumen — Resumen de la semana
-/proveedores — Proveedores registrados
-/ultimos — Últimos albaranes y sus referencias
-/detalle — Ver cifras y productos de un albarán
+/manual — Registrar un albarán a mano (manuscritos, OCR fallido)
 /revisiones — Albaranes pendientes de revisión
 /revisar — Revisar un albarán pendiente
 /corregir — Corregir un candidato pendiente
+/ultimos — Últimos albaranes y sus referencias
+/detalle — Ver cifras y productos de un albarán
+/proveedores — Proveedores registrados
+/categoria — Cambiar la familia de un producto (pescado, carne, bebida…)
 /anular — Archivar un albarán confirmado incorrecto
 /reintentar — Reprocesar un documento fallido
+/estado — Cola de procesamiento
 /metricas — Estado operativo y coste mensual
 /costes — Desglose en tiempo real de todos los consumos
 /feedback [REFERENCIA] texto — Enviar una observación general o sobre un documento
-/ayuda — Ejemplos de consultas
 """
 
 _AYUDA = """\
-Preguntas que puedes hacerme:
+Pregúntame con tus palabras. Algunos ejemplos:
 
-¿Cuánto me cuesta el tomate?
-¿Cuánto llevo gastado este mes con Lucas Caballero?
-¿Cuántos kilos de anchoa he comprado este mes?
-¿A cómo sale el aceite Frimasol por litro?
-Total gastado por proveedor este mes
-¿Cuál es la forma de pago de Lucas Caballero?
-Últimas 3 compras de queso cremette
+Gasto
+· ¿Cuánto llevo gastado este mes? ¿Y comparado con el anterior?
+· ¿Con qué proveedor gasto más y qué porcentaje es?
+· ¿Cuánto IVA soporté en mayo?
+· ¿Cuántos albaranes tengo de Makro y cuál fue el más caro?
+
+Precios
+· ¿A cuánto me sale el tomate entero? ¿Ha subido?
+· ¿Qué productos han subido más de un 10% este trimestre?
+· ¿Quién me vende más barato el atún?
+· ¿Me han cobrado algo por encima de lo habitual?
+
+Compras y hábitos
+· ¿Qué le compro a Caja Gómez?
+· ¿Cuándo compré anchoas por última vez y cada cuánto las compro?
+· ¿Qué productos he dejado de comprar este mes?
+· ¿Cuánto gasto en pescado? ¿Y en bebida?
+
+Seguimientos
+· "¿Y el mes pasado?", "¿y por proveedor?", "desglósamelo", "¿cuál era el más caro?"
+
+Operación
+· ¿Tengo algo pendiente de revisar?
+· ¿Cuál es la referencia del último albarán de Lucas Caballero?
 
 Para corregir datos:
 /corregir REFERENCIA total 370,38
@@ -111,6 +133,11 @@ Para corregir datos:
 /corregir REFERENCIA linea 2 importe 14,52
 
 Usa /ultimos para encontrar referencias y /detalle REFERENCIA para comprobar cifras.
+
+Para cambiar la familia de un producto:
+/categoria anchoas despensa
+/categoria pollo carne
+(familias: pescado, marisco, carne, charcuteria, lacteos, fruta_verdura, despensa, bebida, limpieza, otros)
 
 Para enviar feedback:
 /feedback El flujo manual tarda demasiado
@@ -152,11 +179,91 @@ async def cmd_resumen(update: Update, context: CallbackContext) -> None:
         return
     hoy = date.today()
     lunes = hoy - timedelta(days=hoy.weekday())
-    respuesta = await consultar(
-        f"Total gastado por proveedor entre {lunes.strftime('%d/%m/%Y')} y {hoy.strftime('%d/%m/%Y')}, "
-        f"ordenado por total descendente", user_id=update.effective_user.id
-    )
+    await _mostrar_escribiendo(context, update.effective_chat.id)
+    try:
+        respuesta = await _informe_periodo(
+            f"Resumen de esta semana, del {lunes.strftime('%d/%m/%Y')} al {hoy.strftime('%d/%m/%Y')}",
+            lunes, hoy, update.effective_user.id,
+        )
+    except Exception as exc:
+        logger.error("No se pudo generar el resumen: %s", exc, exc_info=True)
+        respuesta = "No pude preparar el resumen ahora mismo. Inténtalo en unos minutos."
     await update.message.reply_text(respuesta)
+
+
+async def _informe_periodo(titulo: str, desde: date, hasta: date, user_id: int | None) -> str:
+    """Los datos salen de las mismas herramientas que usa el asesor; el modelo
+    solo los redacta. Así el resumen incluye de verdad la variación de precios."""
+    ctx = query_tools.ToolContext(user_id=user_id)
+    args = {"desde": desde.isoformat(), "hasta": hasta.isoformat()}
+    gasto, proveedores, productos, precios = await asyncio.gather(
+        query_tools.ejecutar("gasto_periodo", {**args, "agrupacion": "dia"}, ctx),
+        query_tools.ejecutar("gasto_por_proveedor", {**args, "limit": 5}, ctx),
+        query_tools.ejecutar("gasto_por_producto", {**args, "limit": 8}, ctx),
+        query_tools.ejecutar("variacion_precios", {**args, "umbral_pct": 5, "limit": 8}, ctx),
+    )
+    datos = {
+        "gasto": gasto.get("datos", gasto), "proveedores": proveedores.get("datos", proveedores),
+        "productos": productos.get("datos", productos), "precios": precios.get("datos", precios),
+    }
+    n = (gasto.get("datos") or {}).get("n_albaranes") if isinstance(gasto.get("datos"), dict) else None
+    if not n:
+        anterior = (gasto.get("datos") or {}).get("periodo_anterior") or {}
+        extra = ""
+        if anterior.get("total"):
+            extra = (
+                f" En el periodo anterior ({anterior.get('desde')} a {anterior.get('hasta')}) "
+                f"hubo {anterior.get('n_albaranes')} albaranes por {_money(anterior.get('total'))}€."
+            )
+        return f"No hay albaranes confirmados entre el {desde.strftime('%d/%m')} y el {hasta.strftime('%d/%m/%Y')}.{extra}"
+    return await redactar_informe(titulo, datos, user_id)
+
+
+async def _mostrar_escribiendo(context: CallbackContext, chat_id: int) -> None:
+    """Un turno del asesor puede tardar varios segundos: que se vea que trabaja."""
+    try:
+        await context.bot.send_chat_action(chat_id=chat_id, action=ChatAction.TYPING)
+    except Exception:
+        pass
+
+
+def _programar_categorizacion() -> None:
+    """Tras confirmar un albarán han podido nacer fichas sin categoría. Se
+    rellenan en segundo plano; un fallo aquí nunca afecta a la confirmación."""
+    try:
+        asyncio.get_running_loop().create_task(categorias.categorizar_pendientes())
+    except RuntimeError:
+        pass
+
+
+async def cmd_categoria(update: Update, context: CallbackContext) -> None:
+    if not _usuario_autorizado(update):
+        await _rechazar(update)
+        return
+    args = list(context.args or [])
+    if len(args) < 2:
+        await update.message.reply_text(
+            "Uso: /categoria PRODUCTO FAMILIA. Por ejemplo: /categoria anchoas despensa\n"
+            "Familias: " + ", ".join(query_tools.CATEGORIAS)
+        )
+        return
+    producto = " ".join(args[:-1])
+    try:
+        actualizadas = await categorias.fijar_categoria(producto, args[-1], update.effective_user.id)
+    except ToolError as exc:
+        await update.message.reply_text(str(exc)[0].upper() + str(exc)[1:] + ".")
+        return
+    except Exception as exc:
+        logger.error("No se pudo cambiar la categoría: %s", exc, exc_info=True)
+        await update.message.reply_text("No pude cambiar la categoría ahora mismo.")
+        return
+    if not actualizadas:
+        await update.message.reply_text(f"No encontré ningún producto que encaje con «{producto}».")
+        return
+    familia = query_tools.CATEGORIAS_LEGIBLES.get(args[-1].lower(), args[-1])
+    await update.message.reply_text(
+        f"Hecho: {len(actualizadas)} producto(s) ahora en «{familia}»:\n· " + "\n· ".join(actualizadas)
+    )
 
 
 async def cmd_proveedores(update: Update, context: CallbackContext) -> None:
@@ -990,6 +1097,7 @@ async def handle_callback(update: Update, context: CallbackContext) -> None:
                 await approve_all(
                     ingestion_id, user_id, expected_artifact_prefix=expected_artifact, view=view,
                 )
+                _programar_categorizacion()
                 header = view.candidate.get("header") or {}
                 await query.edit_message_text(
                     pantallas.texto_guardado(header.get("proveedor_nombre"), header.get("total")),
@@ -1174,22 +1282,26 @@ async def handle_text(update: Update, context: CallbackContext) -> None:
     if manual_albaran.flujo_activo(chat_id):
         respuesta = await manual_albaran.manejar_texto(chat_id, update.message.text)
         await update.message.reply_text(respuesta, reply_markup=_teclado_manual(chat_id), parse_mode=pantallas.PARSE_MODE)
+        if not manual_albaran.flujo_activo(chat_id):
+            _programar_categorizacion()
         return
 
     texto = update.message.text.strip()
 
     # Consulta en lenguaje natural
     try:
+        await _mostrar_escribiendo(context, chat_id)
         historial = obtener_historial(chat_id)
         interpretacion: dict = {}
         respuesta = await consultar(
             texto, historial=historial, user_id=update.effective_user.id,
             contexto_salida=interpretacion,
         )
-        await update.message.reply_text(respuesta)
-        # Guardar turno solo si la respuesta no fue un error técnico del sistema
-        if not respuesta.startswith(("No pude", "Solo puedo", "Sistema temporalmente")):
-            agregar_turno(chat_id, texto, respuesta, intent=interpretacion.get("intent"))
+        await update.message.reply_text(respuesta[:4000])
+        # Se guarda el turno (también las aclaraciones) salvo que fuera un
+        # error técnico: el asesor lo indica en el contexto de salida.
+        if interpretacion.get("guardar"):
+            agregar_turno(chat_id, texto, respuesta, interpretacion.get("herramientas"))
     except Exception as e:
         logger.error("Error en consulta: %s", e, exc_info=True)
         await update.message.reply_text("No pude procesar la consulta. Inténtalo de nuevo.")
@@ -1201,16 +1313,13 @@ async def resumen_semanal(context: CallbackContext) -> None:
     if not settings.TELEGRAM_ADMIN_CHAT_ID:
         return
 
-    hoy = date.today()
-    lunes_pasado = hoy - timedelta(days=hoy.weekday() + 7)
-    domingo_pasado = lunes_pasado + timedelta(days=6)
+    lunes_pasado, domingo_pasado = query_tools.resumen_semana(date.today())
 
     try:
-        respuesta = await consultar(
+        respuesta = await _informe_periodo(
             f"Resumen de la semana del {lunes_pasado.strftime('%d/%m/%Y')} "
-            f"al {domingo_pasado.strftime('%d/%m/%Y')}: "
-            f"gasto total, top 3 proveedores por gasto, y productos con mayor variación de precio",
-            user_id=int(settings.TELEGRAM_ADMIN_CHAT_ID),
+            f"al {domingo_pasado.strftime('%d/%m/%Y')}",
+            lunes_pasado, domingo_pasado, int(settings.TELEGRAM_ADMIN_CHAT_ID),
         )
         conteo = await db.contar_jobs_por_estado()
         mensaje = (
@@ -1285,9 +1394,12 @@ async def post_init(application: Application) -> None:
         BotCommand("corregir", "Corregir un candidato"),
         BotCommand("estado", "Estado de la cola"),
         BotCommand("costes", "Costes en tiempo real"),
+        BotCommand("categoria", "Cambiar la familia de un producto"),
         BotCommand("feedback", "Feedback general o de un documento"),
         BotCommand("ayuda", "Ayuda y ejemplos"),
     ])
+    # Las fichas de catálogo anteriores a esta versión no tienen familia.
+    application.create_task(categorias.categorizar_pendientes())
     # Application conserva y espera esta tarea durante el apagado. Así una
     # actualización no abandona silenciosamente una llamada OCR/LLM facturable.
     application.create_task(start_durable_workers(application.bot, n=2))
@@ -1401,6 +1513,7 @@ def main() -> None:
     app.add_handler(CommandHandler("anular", cmd_anular))
     app.add_handler(CommandHandler("reabrir", cmd_reabrir))
     app.add_handler(CommandHandler("ayuda", cmd_ayuda))
+    app.add_handler(CommandHandler("categoria", cmd_categoria))
     app.add_handler(CallbackQueryHandler(handle_callback))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     app.add_handler(MessageHandler(filters.Document.IMAGE, handle_image_document))

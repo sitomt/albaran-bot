@@ -58,6 +58,20 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'client role can execute dashboard snapshot';
     END IF;
+    IF has_function_privilege(
+        'anon', 'public.q_gasto_periodo_v1(date,date,uuid,text)', 'EXECUTE'
+    ) OR has_function_privilege(
+        'authenticated', 'public.q_gasto_por_proveedor_v1(date,date,integer)', 'EXECUTE'
+    ) OR has_function_privilege(
+        'anon', 'public.q_gasto_por_producto_v1(date,date,uuid,text,integer,boolean)', 'EXECUTE'
+    ) OR has_function_privilege(
+        'authenticated', 'public.q_variacion_precios_v1(date,date,numeric,integer)', 'EXECUTE'
+    ) THEN
+        RAISE EXCEPTION 'client role can execute a purchase query';
+    END IF;
+    IF (SELECT provolatile FROM pg_proc WHERE oid = 'public.q_gasto_periodo_v1(date,date,uuid,text)'::regprocedure) <> 's' THEN
+        RAISE EXCEPTION 'purchase query is not STABLE';
+    END IF;
     IF NOT has_function_privilege(
         'service_role', 'public.dashboard_snapshot_v1()', 'EXECUTE'
     ) THEN

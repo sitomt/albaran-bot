@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     AUTO_CONFIRM_CLEAN: bool = False
     OCR_MODEL: str = "mistral-ocr-4-0"
     EXTRACTION_MODEL: str = "mistral-small-2603"
+    # Modelo del asesor de compras; vacío = el mismo que la extracción.
+    QUERY_MODEL: str = ""
     MONTHLY_AI_BUDGET_USD: float = 25.0
     MONTHLY_TOTAL_BUDGET_USD: float = 0.0
     OCR_USD_PER_1000_PAGES: float = 4.0

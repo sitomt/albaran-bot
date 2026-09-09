@@ -36,6 +36,15 @@ _REQUIRED_PRODUCTION_RPCS = {
     # 015: barrido de jobs huérfanos, avisos en bloque, merge de metadata, contadores.
     "reap_expired_jobs_v1", "resolve_open_reviews_v1", "merge_ingestion_metadata_v1",
     "operational_counts_v1",
+    # 018: agregados de solo lectura para el asesor de compras.
+    "q_gasto_periodo_v1", "q_gasto_por_proveedor_v1", "q_gasto_por_producto_v1",
+    "q_variacion_precios_v1",
+}
+
+# Las únicas RPC de consulta que el asesor puede invocar. Ninguna escribe.
+_CONSULTAS_LECTURA = {
+    "q_gasto_periodo_v1", "q_gasto_por_proveedor_v1", "q_gasto_por_producto_v1",
+    "q_variacion_precios_v1",
 }
 
 
@@ -549,8 +558,8 @@ async def buscar_productos_catalogo(tokens: list[str]) -> list[dict]:
         return []
     client = await get_client()
     query = client.table("productos_catalogo").select(
-        "id,nombre_normalizado,variantes,proveedor_id,unidad_base,"
-        "precio_ultima_compra,precio_medio_historico,ultima_compra_fecha"
+        "id,nombre_normalizado,variantes,proveedor_id,unidad_base,categoria,"
+        "precio_ultima_compra,precio_medio_historico,ultima_compra_fecha,proveedores(nombre)"
     )
     for token in tokens[:8]:
         # Cada palabra es un filtro AND sobre el nombre canónico y todas las
@@ -1199,3 +1208,66 @@ async def listar_todos_proveedores() -> list[dict]:
         "id, nombre, forma_pago_habitual"
     ).order("nombre").execute()
     return _safe_data(res, many=True)
+
+
+# ── Asesor de compras: lecturas parametrizadas ───────────────────────────────
+
+async def buscar_proveedores(termino: str) -> list[dict]:
+    """Proveedores cuyo nombre contiene el término (sin distinguir mayúsculas).
+
+    El término llega ya limpio de comodines; los `%` los pone solo este código.
+    Con término vacío devuelve todos, para poder listar "qué proveedores tengo".
+    """
+    client = await get_client()
+    query = client.table("proveedores").select(
+        "id,nombre,nif,forma_pago_habitual,telefono,email"
+    )
+    limpio = " ".join(str(termino or "").split())[:80]
+    if limpio:
+        query = query.ilike("nombre_normalizado", f"%{limpio.lower()}%")
+    res = await query.order("nombre").limit(50).execute()
+    return _safe_data(res, many=True)
+
+
+async def consulta_lectura(nombre: str, params: dict[str, Any]) -> dict[str, Any]:
+    """Invoca una de las RPC agregadas de la migración 018 y devuelve su JSONB.
+
+    Solo acepta nombres de la lista cerrada: una función que no esté ahí no se
+    llama aunque el modelo la nombre.
+    """
+    if nombre not in _CONSULTAS_LECTURA:
+        raise ValueError(f"consulta no permitida: {nombre}")
+    client = await get_client()
+    res = await client.rpc(nombre, params).execute()
+    data = _safe_data(res)
+    return data if isinstance(data, dict) else {}
+
+
+async def listar_fichas_sin_categoria(limit: int = 60) -> list[dict]:
+    client = await get_client()
+    res = await (
+        client.table("productos_catalogo")
+        .select("id,nombre_normalizado,variantes,proveedores(nombre)")
+        .is_("categoria", "null")
+        .order("ultima_compra_fecha", desc=True)
+        .limit(max(1, min(int(limit), 200)))
+        .execute()
+    )
+    return _safe_data(res, many=True)
+
+
+async def actualizar_categoria_ficha(
+    producto_id: str, categoria: str, decidido_por: str, *, solo_si_vacia: bool = False,
+) -> bool:
+    """Fija la categoría de una ficha. Con `solo_si_vacia` el modelo nunca pisa
+    una decisión humana ni la suya anterior."""
+    client = await get_client()
+    query = (
+        client.table("productos_catalogo")
+        .update({"categoria": categoria, "categoria_decidida_por": decidido_por})
+        .eq("id", producto_id)
+    )
+    if solo_si_vacia:
+        query = query.is_("categoria", "null")
+    res = await query.execute()
+    return bool(_safe_data(res, many=True))

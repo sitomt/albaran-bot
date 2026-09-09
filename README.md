@@ -28,8 +28,12 @@ humanas quedan versionados y auditados.
 - Cola persistente con leases, reintentos y recuperación tras reinicios.
 - Límite de carga por usuario/global y presupuesto mensual de IA.
 - Auditoría append-only, métricas, feedback, backups y restauración ensayable.
-- Consultas en lenguaje natural mediante intenciones cerradas y PostgREST
-  parametrizado; el modelo no genera ni ejecuta SQL.
+- Asesor de compras conversacional: el modelo elige entre nueve herramientas de
+  lectura tipadas (gasto por periodo y proveedor, ranking de productos y
+  categorías, compras y precio de un producto, albaranes, subidas de precio,
+  estado) y redacta la respuesta; recuerda la conversación durante 30 minutos.
+  El modelo no genera ni ejecuta SQL: cada herramienta valida sus parámetros y
+  ejecuta PostgREST parametrizado o una RPC agregada de solo lectura.
 
 ## Flujo de datos
 
@@ -144,15 +148,19 @@ no-root, read-only, sin capabilities y con límites de CPU, memoria y procesos.
 - `/feedback texto`: observación general persistente para el operador.
 - `/feedback REFERENCIA texto`: observación asociada al documento para poder
   investigar el OCR, candidato y decisiones exactas.
-- `/resumen`, `/proveedores` y preguntas directas sobre compras confirmadas.
+- `/categoria PRODUCTO FAMILIA`: fija la familia de un producto (pescado, carne,
+  bebida…) cuando la propuesta automática no convence.
+- `/resumen`, `/proveedores` y cualquier pregunta sobre compras confirmadas, con
+  seguimientos ("¿y el mes pasado?", "desglósamelo por proveedor"). `/ayuda`
+  trae ejemplos por familia de pregunta.
 
 `AUTO_CONFIRM_CLEAN=false` es obligatorio en producción: incluso un documento
 perfectamente cuadrado necesita la confirmación de uno de los propietarios. La
 configuración falla al arrancar si se intenta activar allí.
 
 Cada respuesta facturable se registra inmediatamente en el ledger append-only
-`ai_usage_events`: OCR, clasificación visual, extracción, clasificación de consultas
-y redacción. Si Supabase no está disponible, el evento se guarda con `fsync` en
+`ai_usage_events`: OCR, clasificación visual, extracción, cada vuelta del asesor de
+compras, informes y categorización de productos. Si Supabase no está disponible, el evento se guarda con `fsync` en
 el volumen persistente de runtime y `/costes` lo incluye hasta reconciliarlo. Los
 costes fijos no se pueden inferir de una llamada API; se declaran
 como `HOSTING_MONTHLY_COST_USD`, `SUPABASE_MONTHLY_COST_USD` y
@@ -197,7 +205,9 @@ entonces se decide el procedimiento de recuperación.
 - `src/accounting_validation.py`: invariantes contables deterministas.
 - `src/review_service.py`: revisión y correcciones versionadas.
 - `src/queue_manager.py`: workers persistentes y leases.
-- `src/query_engine.py`: consultas mediante rutas permitidas.
+- `src/query_engine.py`: asesor conversacional (bucle de herramientas con Mistral).
+- `src/query_tools.py`: herramientas de lectura tipadas y validadas.
+- `src/categorias.py`: familia de producto propuesta por el modelo, corregible.
 - `sql/migrations`: contrato y seguridad de PostgreSQL.
 - `ops` y `scripts`: healthchecks, backup y restauración.
 - `tests`: regresiones contables, seguridad e ingesta durable.

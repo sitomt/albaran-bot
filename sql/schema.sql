@@ -26,3 +26,5 @@
 \ir migrations/014_reopen_confirmed_albaran.sql
 \ir migrations/015_reopen_confirmation_and_queue_hygiene.sql
 \ir migrations/016_imagen_hash_ignora_archivados.sql
+\ir migrations/017_categoria_producto.sql
+\ir migrations/018_consultas_lectura.sql

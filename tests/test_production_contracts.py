@@ -128,3 +128,25 @@ def test_produccion_prohibe_autoconfirmacion_silenciosa(monkeypatch):
     monkeypatch.setenv("TELEGRAM_ALLOWED_USERS", "1")
     with pytest.raises(ValueError, match="AUTO_CONFIRM_CLEAN"):
         Settings(_env_file=None)
+
+
+def test_consultas_de_lectura_son_stable_agregadas_y_solo_backend():
+    migration = (ROOT / "sql/migrations/018_consultas_lectura.sql").read_text()
+    contract = (ROOT / "sql/tests/production_contract.sql").read_text()
+    for name in ("q_gasto_periodo_v1", "q_gasto_por_proveedor_v1",
+                 "q_gasto_por_producto_v1", "q_variacion_precios_v1"):
+        assert f"FUNCTION public.{name}" in migration
+    assert "STABLE" in migration and "SECURITY DEFINER" in migration
+    assert migration.count("FROM PUBLIC, anon, authenticated") == 4
+    assert migration.count("TO service_role") == 4
+    for prohibido in ("INSERT INTO public.albaranes", "UPDATE public.", "DELETE FROM", "TEMP TABLE",
+                      "storage_path", "extraction_artifacts", "valores_observados"):
+        assert prohibido not in migration
+    assert "client role can execute a purchase query" in contract
+
+
+def test_categoria_de_producto_es_lista_cerrada():
+    migration = (ROOT / "sql/migrations/017_categoria_producto.sql").read_text()
+    assert "productos_catalogo_categoria_valid" in migration
+    assert "categoria_decidida_por" in migration
+    assert "ON CONFLICT DO NOTHING" in migration
