@@ -27,7 +27,9 @@ class _Query:
     def eq(self, *a): self.filtros.append(("eq", a)); return self
     def ilike(self, *a): self.filtros.append(("ilike", a)); return self
     def in_(self, *a): self.filtros.append(("in", a)); return self
-    def order(self, *_a): return self
+    def gte(self, *a): self.filtros.append(("gte", a)); return self
+    def lt(self, *a): self.filtros.append(("lt", a)); return self
+    def order(self, *_a, **_k): return self
     def limit(self, *_a): return self
     async def execute(self): return SimpleNamespace(data=self.rows)
 

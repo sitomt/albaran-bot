@@ -29,6 +29,13 @@ _REQUIRED_PRODUCTION_RPCS = {
     "accept_confirm_candidate_v1", "reject_ingestion_v1", "retry_ingestion_v1",
     "resolve_ingestion_reference_v1", "resolve_albaran_reference_v1",
     "dashboard_snapshot_v1",
+    # 013: decidir si un nombre nuevo es un producto ya conocido.
+    "decidir_alias_producto_v1",
+    # 014: reabrir un albarán guardado para corregirlo.
+    "reopen_albaran_v1",
+    # 015: barrido de jobs huérfanos, avisos en bloque, merge de metadata, contadores.
+    "reap_expired_jobs_v1", "resolve_open_reviews_v1", "merge_ingestion_metadata_v1",
+    "operational_counts_v1",
 }
 
 
@@ -73,14 +80,6 @@ async def verificar_contrato_produccion() -> list[str]:
         elif bucket.get("public") is not False:
             issues.append(f"el bucket {settings.STORAGE_BUCKET} es público")
     return issues
-
-
-async def obtener_dashboard_snapshot() -> dict[str, Any]:
-    """Lee el contrato agregado; solo un backend con service_role puede invocarlo."""
-    client = await get_client()
-    response = await client.rpc("dashboard_snapshot_v1").execute()
-    data = _safe_data(response)
-    return data if isinstance(data, dict) else {}
 
 
 def _safe_data(res: Any, many: bool = False) -> Any:
@@ -495,18 +494,48 @@ async def resolver_revision(
 async def resolver_revisiones_abiertas(
     ingestion_id: str, *, status: str, resolved_by: str, note: str | None = None,
 ) -> int:
-    reviews = await listar_revisiones_ingestion(ingestion_id, only_open=True)
-    count = 0
-    for review in reviews:
-        value = review.get("proposed_value")
-        if value is None:
-            value = review.get("observed_value")
-        if await resolver_revision(
-            review["id"], status=status, accepted_value=value,
-            resolved_by=resolved_by, note=note,
-        ):
-            count += 1
-    return count
+    """Cierra todos los avisos abiertos de una ingesta en una sola sentencia.
+
+    Antes era una lectura más un UPDATE por aviso: un albarán con ocho avisos
+    costaba nueve viajes por cada dato corregido. La RPC (015) aplica la misma
+    regla de valor aceptado —la propuesta si la hay, si no lo observado— en bloque.
+    """
+    if status not in {"accepted", "corrected", "rejected"}:
+        raise ValueError("estado de revisión inválido")
+    client = await get_client()
+    res = await client.rpc("resolve_open_reviews_v1", {
+        "p_ingestion_id": ingestion_id,
+        "p_status": status,
+        "p_resolved_by": resolved_by,
+        "p_note": note,
+    }).execute()
+    return int(_safe_data(res) or 0)
+
+
+async def fusionar_metadata_ingestion(
+    ingestion_id: str, patch: dict[str, Any], *, status: str | None = None,
+) -> dict:
+    """Añade claves a `metadata` sin reescribir el objeto entero.
+
+    El handler de Telegram (apunta el mensaje del acuse) y el worker (apunta el
+    candidato) escriben en la misma fila a la vez; leer-modificar-escribir desde
+    Python hacía que el último pisara al primero. El merge ocurre en PostgreSQL.
+    """
+    client = await get_client()
+    res = await client.rpc("merge_ingestion_metadata_v1", {
+        "p_ingestion_id": ingestion_id,
+        "p_patch": patch,
+        "p_status": status,
+    }).execute()
+    data = _safe_data(res)
+    return data if isinstance(data, dict) else {}
+
+
+async def barrer_jobs_huerfanos() -> list[dict]:
+    """Cierra los jobs sin intentos cuyo lease caducó y devuelve a quién avisar."""
+    client = await get_client()
+    res = await client.rpc("reap_expired_jobs_v1").execute()
+    return _safe_data(res, many=True)
 
 
 async def buscar_productos_catalogo(tokens: list[str]) -> list[dict]:
@@ -918,8 +947,14 @@ async def _listar_eventos_uso_desde(
 
 async def coste_ai_mes_actual() -> float:
     from datetime import datetime, timezone
-    now = datetime.now(timezone.utc)
-    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
+    from zoneinfo import ZoneInfo
+    # El mismo mes que muestra `/costes` (desglose_costes_ai): el de Madrid. Con el
+    # mes UTC, el presupuesto se reiniciaba una o dos horas antes que el informe.
+    now_local = datetime.now(ZoneInfo("Europe/Madrid"))
+    month_start = (
+        now_local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        .astimezone(timezone.utc).isoformat()
+    )
     client = await get_client()
     rows = await _listar_eventos_uso_desde(
         client, columns="id,cost_usd,created_at", since=month_start
@@ -1096,30 +1131,24 @@ async def desglose_costes_ai() -> dict[str, Any]:
     }
 
 
-async def actualizar_job(job_id: str, **campos: Any) -> dict:
-    from datetime import datetime, timezone
+async def contadores_operativos() -> dict[str, Any]:
+    """Recuentos exactos hechos en la base de datos (015).
+
+    Descargar las filas para contarlas en Python pasaba por el tope de 1.000
+    filas por respuesta de PostgREST: a partir de ahí `/estado` y las alertas
+    del monitor se quedaban cortos sin avisar.
+    """
     client = await get_client()
-    campos["actualizado_en"] = datetime.now(timezone.utc).isoformat()
-    if "intentos" in campos:
-        res_actual = (
-            await client.table("jobs").select("intentos").eq("id", job_id).limit(1).execute()
-        )
-        actual_data = _safe_data(res_actual, many=True)
-        actual = (actual_data[0].get("intentos") if actual_data else 0) or 0
-        campos["intentos"] = actual + 1
-    res = await client.table("jobs").update(campos).eq("id", job_id).execute()
-    data = _safe_data(res, many=True)
-    return data[0] if data else {}
+    res = await client.rpc("operational_counts_v1").execute()
+    data = _safe_data(res)
+    return data if isinstance(data, dict) else {}
 
 
 async def contar_jobs_por_estado() -> dict[str, int]:
-    client = await get_client()
-    res = await client.table("jobs").select("estado").execute()
     conteo: dict[str, int] = {"pendiente": 0, "procesando": 0, "completado": 0, "error": 0}
-    for row in _safe_data(res, many=True):
-        estado = row.get("estado", "")
+    for estado, n in ((await contadores_operativos()).get("jobs") or {}).items():
         if estado in conteo:
-            conteo[estado] += 1
+            conteo[estado] = int(n or 0)
     return conteo
 
 
@@ -1144,30 +1173,16 @@ async def reintentar_ingestion_fallida(ingestion_id: str, telegram_user_id: int)
 
 async def metricas_operativas() -> dict[str, Any]:
     """Resumen acotado sin exponer contenido de documentos."""
-    from datetime import datetime, timezone
-    client = await get_client()
-    rows = _safe_data(
-        await client.table("ingestions").select("status,received_at").limit(10_000).execute(), many=True
-    )
-    states: dict[str, int] = {}
-    for row in rows:
-        state = str(row.get("status") or "unknown")
-        states[state] = states.get(state, 0) + 1
-    review_ages: list[float] = []
-    now = datetime.now(timezone.utc)
-    for row in rows:
-        if row.get("status") != "needs_review" or not row.get("received_at"):
-            continue
-        try:
-            received = datetime.fromisoformat(str(row["received_at"]).replace("Z", "+00:00"))
-            review_ages.append((now - received).total_seconds() / 3600)
-        except ValueError:
-            continue
+    counts = await contadores_operativos()
+    jobs: dict[str, int] = {"pendiente": 0, "procesando": 0, "completado": 0, "error": 0}
+    for estado, n in (counts.get("jobs") or {}).items():
+        if estado in jobs:
+            jobs[estado] = int(n or 0)
     return {
-        "ingestions": states,
-        "jobs": await contar_jobs_por_estado(),
+        "ingestions": {str(k): int(v or 0) for k, v in (counts.get("ingestions") or {}).items()},
+        "jobs": jobs,
         "monthly_ai_cost_usd": await coste_ai_mes_actual(),
-        "oldest_review_hours": round(max(review_ages), 1) if review_ages else 0.0,
+        "oldest_review_hours": float(counts.get("oldest_review_hours") or 0.0),
     }
 
 

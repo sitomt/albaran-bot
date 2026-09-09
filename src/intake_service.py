@@ -49,6 +49,10 @@ def perceptual_hash(data: bytes) -> str:
     """dHash canónico de 64 bits, tolerante a orientación; nunca es identidad."""
     with Image.open(io.BytesIO(data)) as source:
         original = ImageOps.exif_transpose(source).convert("L")
+        # El hash se calcula sobre 9×8 píxeles: rotar antes la foto entera (12
+        # millones de píxeles, cuatro veces) era casi todo el coste. Se reduce
+        # primero a un tamaño pequeño que conserva de sobra la información.
+        original.thumbnail((256, 256))
         hashes: list[int] = []
         for angle in (0, 90, 180, 270):
             image = original.rotate(angle, expand=True).resize((9, 8))
@@ -67,8 +71,15 @@ async def receive_image(
     *, data: bytes, telegram_user_id: int, telegram_chat_id: int,
     file_unique_id: str | None,
 ) -> IntakeResult:
-    content_type, extension = _validate_image(data)
-    image_hash = hashlib.sha256(data).hexdigest()
+    # Decodificar y validar una foto de 15 MB, y calcular sus dos hashes, son
+    # CPU pura: fuera del hilo del event loop, que mientras tanto sigue
+    # atendiendo botones y renovando leases. Se hace antes de tomar el cerrojo
+    # para que una ráfaga de fotos no serialice también este trabajo.
+    def _digerir() -> tuple[str, str, str, str]:
+        content_type, extension = _validate_image(data)
+        return content_type, extension, hashlib.sha256(data).hexdigest(), perceptual_hash(data)
+
+    content_type, extension, image_hash, p_hash = await asyncio.to_thread(_digerir)
     # El despliegue admite una única réplica. Serializar comprobación de límites +
     # alta evita que una ráfaga de updates lea el mismo contador y sobrepase el
     # backpressure antes de que PostgreSQL vea las nuevas ingestas.
@@ -81,13 +92,14 @@ async def receive_image(
             content_type=content_type,
             extension=extension,
             image_hash=image_hash,
+            p_hash=p_hash,
         )
 
 
 async def _receive_image_locked(
     *, data: bytes, telegram_user_id: int, telegram_chat_id: int,
     file_unique_id: str | None, content_type: str, extension: str,
-    image_hash: str,
+    image_hash: str, p_hash: str,
 ) -> IntakeResult:
 
     existing = await db.buscar_ingestion_exacta(
@@ -116,7 +128,6 @@ async def _receive_image_locked(
     bucket = str(getattr(settings, "STORAGE_BUCKET", "albaranes"))
     storage_path = f"intake/{now:%Y/%m}/{telegram_user_id}/{ingestion_id}.{extension}"
     idempotency_key = f"telegram:{telegram_user_id}:{file_unique_id or image_hash}"
-    p_hash = perceptual_hash(data)
     await db.subir_original_privado(bucket, storage_path, data, content_type)
     durable_created = False
     try:

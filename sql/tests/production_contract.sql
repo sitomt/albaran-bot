@@ -392,6 +392,99 @@ BEGIN
     END IF;
 END $$;
 
+-- 015: a confirmed delivery note can be reopened (014) and confirmed again with
+-- the revision-suffixed key the bot sends. The original key must stay rejected.
+INSERT INTO public.ingestions (id,idempotency_key,telegram_user_id,telegram_chat_id,source_type,
+    byte_size,status,metadata)
+VALUES ('10000000-0000-0000-0000-000000000091','ci:reopen:91',1,1,'manual',0,'needs_review',
+        '{"candidate_artifact_id":"20000000-0000-0000-0000-000000000091"}'::jsonb);
+INSERT INTO public.extraction_artifacts (id,ingestion_id,attempt,artifact_type,payload,payload_sha256,complete)
+VALUES ('20000000-0000-0000-0000-000000000091','10000000-0000-0000-0000-000000000091',1,'candidate',
+ '{"header":{"proveedor_nombre":"Proveedor R","numero_albaran":"R-91","fecha":"2026-08-01","base_imponible":10,"total_iva":1,"total":11,"detalle_iva":[{"tipo":10,"base":10,"cuota":1}]},"lines":[{"descripcion_limpia":"Tomate","cantidad":1,"precio_unitario":10,"importe_neto":10}]}'::jsonb,
+ repeat('d',64),true);
+DO $$
+DECLARE
+    v_header JSONB := '{"proveedor_nombre":"Proveedor R","numero_albaran":"R-91","fecha":"2026-08-01","base_imponible":10,"total_iva":1,"total":11,"detalle_iva":[{"tipo":10,"base":10,"cuota":1}]}'::jsonb;
+    v_lines JSONB := '[{"descripcion_limpia":"Tomate","cantidad":1,"precio_unitario":10,"importe_neto":10}]'::jsonb;
+    v_result JSONB;
+BEGIN
+    PERFORM public.accept_confirm_candidate_v1('10000000-0000-0000-0000-000000000091',
+        '20000000-0000-0000-0000-000000000091','ci:reopen:91','owner',v_header,v_lines);
+    PERFORM public.reopen_albaran_v1('10000000-0000-0000-0000-000000000091','owner','typo');
+    BEGIN
+        PERFORM public.accept_confirm_candidate_v1('10000000-0000-0000-0000-000000000091',
+            '20000000-0000-0000-0000-000000000091','ci:reopen:91','owner',v_header,v_lines);
+        RAISE EXCEPTION 'spent idempotency key was accepted for revision 2';
+    EXCEPTION WHEN invalid_parameter_value THEN NULL;
+    END;
+    SELECT public.accept_confirm_candidate_v1('10000000-0000-0000-0000-000000000091',
+        '20000000-0000-0000-0000-000000000091','ci:reopen:91#r2','owner',v_header,v_lines)
+    INTO v_result;
+    IF v_result->>'status' <> 'confirmed'
+       OR (SELECT count(*) FROM public.albaranes
+           WHERE ingestion_id='10000000-0000-0000-0000-000000000091' AND status='confirmed') <> 1
+       OR (SELECT count(*) FROM public.albaranes
+           WHERE ingestion_id='10000000-0000-0000-0000-000000000091' AND status='archived') <> 1 THEN
+        RAISE EXCEPTION 'reopened ingestion could not be confirmed again: %', v_result;
+    END IF;
+END $$;
+
+-- 015: a job that died on its last attempt is reaped, its ingestion fails, and
+-- the owner can retry it from Telegram. Jobs with attempts left are not touched.
+INSERT INTO public.ingestions (id,idempotency_key,telegram_user_id,telegram_chat_id,source_type,
+    byte_size,status,metadata)
+VALUES ('10000000-0000-0000-0000-000000000092','ci:orphan:92',1,1,'manual',0,'processing','{}'::jsonb),
+       ('10000000-0000-0000-0000-000000000093','ci:orphan:93',1,1,'manual',0,'processing','{}'::jsonb);
+INSERT INTO public.jobs (id,telegram_user_id,ingestion_id,estado,stage,attempts,max_attempts,lease_owner,lease_expires_at)
+VALUES ('40000000-0000-0000-0000-000000000092',1,'10000000-0000-0000-0000-000000000092','procesando','ocr',3,3,
+        'dead:1',clock_timestamp()-interval '1 hour'),
+       ('40000000-0000-0000-0000-000000000093',1,'10000000-0000-0000-0000-000000000093','procesando','ocr',1,3,
+        'dead:2',clock_timestamp()-interval '1 hour');
+DO $$
+DECLARE v_reaped INTEGER;
+BEGIN
+    SELECT count(*) INTO v_reaped FROM public.reap_expired_jobs_v1();
+    IF v_reaped <> 1
+       OR (SELECT estado FROM public.jobs WHERE id='40000000-0000-0000-0000-000000000092') <> 'error'
+       OR (SELECT status FROM public.ingestions WHERE id='10000000-0000-0000-0000-000000000092') <> 'failed'
+       OR (SELECT estado FROM public.jobs WHERE id='40000000-0000-0000-0000-000000000093') <> 'procesando'
+       OR NOT EXISTS (SELECT 1 FROM public.audit_events
+                      WHERE job_id='40000000-0000-0000-0000-000000000092' AND event_type='ingestion.failed') THEN
+        RAISE EXCEPTION 'orphan job was not reaped correctly (% reaped)', v_reaped;
+    END IF;
+    IF (SELECT count(*) FROM public.reap_expired_jobs_v1()) <> 0 THEN
+        RAISE EXCEPTION 'reap is not idempotent';
+    END IF;
+    PERFORM public.retry_ingestion_v1('10000000-0000-0000-0000-000000000092','owner');
+    IF (SELECT estado FROM public.jobs WHERE id='40000000-0000-0000-0000-000000000092') <> 'pendiente' THEN
+        RAISE EXCEPTION 'reaped ingestion could not be retried';
+    END IF;
+END $$;
+
+-- 015: bulk review resolution, metadata merge and exact counters.
+DO $$
+DECLARE v_meta JSONB; v_counts JSONB;
+BEGIN
+    IF public.resolve_open_reviews_v1('10000000-0000-0000-0000-000000000006','rejected','telegram_user:1','x') <> 0 THEN
+        RAISE EXCEPTION 'resolve_open_reviews touched already-resolved items';
+    END IF;
+    SELECT public.merge_ingestion_metadata_v1('10000000-0000-0000-0000-000000000093',
+        '{"telegram_message_id": 5}'::jsonb, NULL) INTO v_meta;
+    SELECT public.merge_ingestion_metadata_v1('10000000-0000-0000-0000-000000000093',
+        '{"candidate_artifact_id": "x"}'::jsonb, NULL) INTO v_meta;
+    IF v_meta->>'telegram_message_id' <> '5' OR v_meta->>'candidate_artifact_id' <> 'x' THEN
+        RAISE EXCEPTION 'metadata merge lost a key: %', v_meta;
+    END IF;
+    SELECT public.operational_counts_v1() INTO v_counts;
+    IF (v_counts#>>'{jobs,pendiente}')::int < 1 OR v_counts->'ingestions' IS NULL THEN
+        RAISE EXCEPTION 'operational counts are incomplete: %', v_counts;
+    END IF;
+    IF has_function_privilege('anon','public.reap_expired_jobs_v1()','EXECUTE')
+       OR has_function_privilege('anon','public.merge_ingestion_metadata_v1(uuid,jsonb,text)','EXECUTE') THEN
+        RAISE EXCEPTION 'anon can execute a queue hygiene function';
+    END IF;
+END $$;
+
 ROLLBACK;
 
 SELECT 'production_contract_ok' AS result;

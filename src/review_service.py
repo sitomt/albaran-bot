@@ -4,7 +4,6 @@ from __future__ import annotations
 import copy
 import dataclasses
 import html
-import json
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -18,7 +17,6 @@ from .ingestion_service import (
     _find_probable_duplicate,
     _review_items,
     load_candidate,
-    notas_informativas,
 )
 
 HEADER_FIELDS = {
@@ -684,7 +682,7 @@ def _avisos_cortos(reviews: list[dict]) -> str | None:
 
 
 async def build_review_view(ingestion_id: str, user_id: int) -> ReviewView:
-    ingestion = await _owned_ingestion(ingestion_id, user_id)
+    await _owned_ingestion(ingestion_id, user_id)          # solo la comprobación de acceso
     candidate, artifact_id = await load_candidate(ingestion_id)
     reviews = await db.listar_revisiones_ingestion(ingestion_id, only_open=True)
     header = candidate["header"]
@@ -753,9 +751,13 @@ async def build_review_view(ingestion_id: str, user_id: int) -> ReviewView:
 
 async def approve_all(
     ingestion_id: str, user_id: int, *, expected_artifact_prefix: str | None = None,
+    view: ReviewView | None = None,
 ) -> dict[str, Any]:
+    """Confirma el candidato actual. Si quien llama acaba de construir la
+    revisión puede pasarla: son cuatro consultas que no hace falta repetir."""
     ingestion = await _owned_ingestion(ingestion_id, user_id)
-    view = await build_review_view(ingestion_id, user_id)
+    if view is None:
+        view = await build_review_view(ingestion_id, user_id)
     if expected_artifact_prefix and not view.candidate_artifact_id.startswith(
         expected_artifact_prefix.lower()
     ):
@@ -769,11 +771,17 @@ async def approve_all(
             idempotency_key=clave_de_confirmacion(ingestion), actor_id=str(user_id),
             albaran=view.candidate["header"], lineas=view.candidate["lines"],
         )
-    except Exception:
-        # Las decisiones quedan auditadas; el operador puede ver el fallo del commit.
+    except Exception as exc:
+        # El motivo va en el propio evento. Un «confirmation_failed» vacío
+        # obligó a reproducir el fallo contra la base de datos para saber que
+        # chocaba con un índice único: eso tiene que leerse en la auditoría.
         await db.registrar_evento_auditoria(
             "review.confirmation_failed", ingestion_id=ingestion_id,
             actor_type="telegram_user", actor_id=str(user_id),
+            data={
+                "error": str(exc)[:500], "tipo": type(exc).__name__,
+                "codigo": getattr(exc, "code", None) or getattr(exc, "sqlstate", None),
+            },
         )
         raise
 
@@ -1732,8 +1740,9 @@ async def _publicar_candidato(
             "confidence": None, "status": "open",
         })
     await db.reemplazar_revisiones_abiertas(ingestion_id, reviews)
-    metadata = {**(ingestion.get("metadata") or {}), "candidate_artifact_id": artifact["id"]}
-    await db.actualizar_ingestion(ingestion_id, status="needs_review", metadata=metadata)
+    await db.fusionar_metadata_ingestion(
+        ingestion_id, {"candidate_artifact_id": artifact["id"]}, status="needs_review",
+    )
     await db.registrar_evento_auditoria(
         "candidate.corrected", ingestion_id=ingestion_id,
         actor_type="telegram_user", actor_id=str(user_id), data={"field": changed_label},

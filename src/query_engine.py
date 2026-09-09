@@ -17,6 +17,8 @@ from typing import Any
 
 from mistralai.client.sdk import Mistral
 
+from .ingestion_service import mistral_client
+
 from .config import settings
 from . import supabase_client as db
 from .product_names import nombre_encaja, tokens_de_busqueda
@@ -440,7 +442,15 @@ async def _fetch_lines(intent: QueryIntent) -> list[dict]:
         ids = [p["id"] for p in productos if p.get("id")]
         if ids:
             query = query.in_("producto_catalogo_id", ids)
-    rows = db._safe_data(await query.order("id").limit(_MAX_FILAS).execute(), many=True)
+    # El periodo se filtra en la base de datos y las líneas llegan de la más
+    # reciente a la más antigua. Ordenar por `id` (un UUID) con un tope de 1.000
+    # filas devolvía un subconjunto aleatorio: «últimas compras» podía omitir
+    # justo las últimas cuando el producto no estaba enlazado al catálogo.
+    start, end = _date_range(intent)
+    if start:
+        query = query.gte("albaranes.fecha", start.isoformat()).lt("albaranes.fecha", end.isoformat())
+    query = query.order("fecha", desc=True, foreign_table="albaranes").order("id")
+    rows = db._safe_data(await query.limit(_MAX_FILAS).execute(), many=True)
     encajan = [
         r for r in rows
         # Segunda red por si alguna línea aún no está enlazada al catálogo: se
@@ -649,7 +659,7 @@ async def consultar(
             "No puedo verificar el presupuesto de IA ahora mismo. Para evitar gasto sin control, "
             "las consultas quedan pausadas temporalmente."
         )
-    client = Mistral(api_key=settings.MISTRAL_API_KEY)
+    client = mistral_client()
     try:
         intent = await _classify(client, pregunta, historial, user_id)
     except _CapacidadError:

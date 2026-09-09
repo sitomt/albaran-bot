@@ -19,3 +19,10 @@
 \ir migrations/007_review_updated_at_trigger.sql
 \ir migrations/008_dashboard_snapshot.sql
 \ir migrations/009_reference_resolvers.sql
+\ir migrations/010_line_amount_tolerance.sql
+\ir migrations/011_retry_backoff.sql
+\ir migrations/012_productos_catalogo.sql
+\ir migrations/013_identidad_producto.sql
+\ir migrations/014_reopen_confirmed_albaran.sql
+\ir migrations/015_reopen_confirmation_and_queue_hygiene.sql
+\ir migrations/016_imagen_hash_ignora_archivados.sql

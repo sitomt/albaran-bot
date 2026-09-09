@@ -32,16 +32,14 @@ from .queue_manager import start_durable_workers
 from .conversation_history import agregar_turno, obtener_historial, limpiar_historial
 from . import pantallas, review_service
 from .intake_service import receive_image
+from .ingestion_service import close_mistral_client
 from .review_service import (
-    acciones_sugeridas,
     approve_all,
-    atajos_de_correccion,
     build_review_view,
     campos_de_cabecera,
     campos_de_linea,
     correct_candidate,
     deshacer_ultima_correccion,
-    es_reabrible,
     reabrir_albaran_guardado,
     lineas_corregibles,
     pregunta_de_correccion,
@@ -693,9 +691,12 @@ async def _send_review_callback(
     editar: int | None = None, cabecera: str | None = None, deshacer: bool = False,
 ) -> None:
     """Pinta la revisión. Si se le da un `editar`, reescribe ese mensaje en vez
-    de mandar otro: un albarán es un solo mensaje que evoluciona en el chat."""
-    if editar is None:
-        await _send_review_original(context.bot, chat_id, ingestion_id)
+    de mandar otro: un albarán es un solo mensaje que evoluciona en el chat.
+
+    La foto original solo se adjunta al abrir la revisión por comando
+    (`_reply_review_command`): aquí ya está en el chat, y volver a bajarla de
+    Storage y subirla a Telegram por cada dato corregido llenaba la
+    conversación de copias."""
     await pantallas.mostrar_revision(
         context.bot, chat_id, view, ingestion_id,
         editar_message_id=editar, cabecera=cabecera, deshacer=deshacer,
@@ -811,6 +812,7 @@ async def _manejar_correccion_guiada(update: Update, context: CallbackContext, d
             _CORRECCIONES_EN_CURSO[chat_id] = {
                 "ingestion_id": ingestion["id"], "referencia": referencia,
                 "destino": destino, "desde": datetime.now(timezone.utc),
+                "message_id": getattr(getattr(query, "message", None), "message_id", None),
             }
             # «← Volver» devuelve al selector de campo sin dejar la pregunta armada.
             volver = (
@@ -843,11 +845,16 @@ async def _aplicar_correccion_guiada(update: Update, context: CallbackContext, t
     if not pendiente:
         return
     valor = (texto or "").strip()
+    # La pregunta («¿Cuánto es?») es el mensaje de la revisión: se reescribe con
+    # el resultado en vez de apilar otro debajo.
+    editar = pendiente.get("message_id")
     if valor.lower() in _CANCELAR:
         _CORRECCIONES_EN_CURSO.pop(chat_id, None)
         view = await build_review_view(pendiente["ingestion_id"], update.effective_user.id)
-        await update.message.reply_text("Cancelado, no he tocado nada.")
-        await _send_review_callback(context, chat_id, view, pendiente["ingestion_id"])
+        await _send_review_callback(
+            context, chat_id, view, pendiente["ingestion_id"], editar=editar,
+            cabecera="Cancelado, no he tocado nada.",
+        )
         return
     try:
         view = await correct_candidate(
@@ -867,7 +874,7 @@ async def _aplicar_correccion_guiada(update: Update, context: CallbackContext, t
     # Lo primero que se lee es qué ha cambiado y qué ha arrastrado el cambio;
     # debajo, la revisión ya actualizada, con «↩️ Deshacer» por si no era eso.
     await _send_review_callback(
-        context, chat_id, view, view.ingestion_id,
+        context, chat_id, view, view.ingestion_id, editar=editar,
         cabecera=f"✅ {pantallas._h(view.ultimo_cambio or 'Corregido')}", deshacer=True,
     )
 
@@ -937,10 +944,14 @@ async def handle_callback(update: Update, context: CallbackContext) -> None:
                 context, chat_id, view, ingestion_id,
                 editar=query.message.message_id, cabecera=cabecera, deshacer=args is not None,
             )
+        except ValueError as exc:
+            # Un motivo legible para la persona (fecha imposible, revisión cerrada…).
+            await context.bot.send_message(chat_id=chat_id, text=f"No pude aplicarlo: {exc}")
         except Exception as exc:
+            # El detalle (un error de PostgREST, nombres de tablas) va al log, no al chat.
             logger.error("No se pudo aplicar el arreglo rápido: %s", exc, exc_info=True)
             await context.bot.send_message(
-                chat_id=chat_id, text=f"No pude aplicarlo: {exc}"
+                chat_id=chat_id, text="No pude aplicarlo. Inténtalo de nuevo desde la revisión."
             )
         return
     if query.data and query.data.startswith("job:retry:"):
@@ -976,7 +987,9 @@ async def handle_callback(update: Update, context: CallbackContext) -> None:
                     )
                     return
                 view = await build_review_view(ingestion_id, user_id)
-                await approve_all(ingestion_id, user_id, expected_artifact_prefix=expected_artifact)
+                await approve_all(
+                    ingestion_id, user_id, expected_artifact_prefix=expected_artifact, view=view,
+                )
                 header = view.candidate.get("header") or {}
                 await query.edit_message_text(
                     pantallas.texto_guardado(header.get("proveedor_nombre"), header.get("total")),
@@ -1106,9 +1119,9 @@ async def _recordar_mensaje(ingestion_id: str, message_id: int | None) -> None:
     if not message_id:
         return
     try:
-        ingestion = await db.obtener_ingestion(ingestion_id)
-        metadata = {**((ingestion or {}).get("metadata") or {}), "telegram_message_id": int(message_id)}
-        await db.actualizar_ingestion(ingestion_id, metadata=metadata)
+        # Merge en la base de datos: el worker puede estar escribiendo el
+        # candidato en la misma fila ahora mismo, y ninguno debe pisar al otro.
+        await db.fusionar_metadata_ingestion(ingestion_id, {"telegram_message_id": int(message_id)})
     except Exception as exc:                 # no es crítico: como mucho se manda un mensaje nuevo
         logger.info("No se pudo apuntar el mensaje de %s: %s", ingestion_id[:8], exc)
 
@@ -1281,6 +1294,10 @@ async def post_init(application: Application) -> None:
     logger.info("Pool durable de 2 workers iniciado")
 
 
+async def post_shutdown(application: Application) -> None:
+    await close_mistral_client()
+
+
 # El descriptor debe sobrevivir a la función: cerrarlo liberaría el cerrojo y
 # permitiría justo lo que este código impide.
 _INSTANCE_LOCK_FD: int | None = None
@@ -1361,6 +1378,7 @@ def main() -> None:
         ApplicationBuilder()
         .token(settings.TELEGRAM_BOT_TOKEN)
         .post_init(post_init)
+        .post_shutdown(post_shutdown)
         .build()
     )
 

@@ -38,6 +38,40 @@ from .spanish_tax_id import is_valid_spanish_tax_id, normalize_tax_id
 logger = logging.getLogger(__name__)
 
 PROMPT_VERSION = "delivery-note-v2.1.0"
+
+
+class BudgetExhausted(RuntimeError):
+    """El presupuesto mensual de IA está agotado: no es un fallo del documento.
+
+    El worker no debe gastar un intento ni decirle a la persona que «pruebe
+    otra vez»: el job espera a que vuelva a haber presupuesto.
+    """
+
+
+# Un solo cliente de Mistral para todo el proceso. Cada `Mistral(...)` abre dos
+# pools HTTP (síncrono y asíncrono) que el SDK nunca cierra: crear uno por
+# documento y por consulta era un handshake TLS por llamada y sockets abiertos
+# hasta que el recolector los encontraba.
+_mistral: Mistral | None = None
+_mistral_http: Any = None
+
+
+def mistral_client() -> Mistral:
+    global _mistral, _mistral_http
+    if _mistral is None:
+        import httpx
+        _mistral_http = httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=10.0))
+        _mistral = Mistral(api_key=settings.MISTRAL_API_KEY, async_client=_mistral_http)
+    return _mistral
+
+
+async def close_mistral_client() -> None:
+    global _mistral, _mistral_http
+    http, _mistral, _mistral_http = _mistral_http, None, None
+    if http is not None:
+        await http.aclose()
+
+
 CLASSIFIER_PROMPT_VERSION = "document-quality-v1.1.0"
 
 
@@ -990,14 +1024,14 @@ async def process_ingestion(ingestion_id: str, *, attempt: int = 1) -> Candidate
         raise RuntimeError("ingesta no encontrada")
     month_cost = await db.coste_ai_mes_actual()
     if month_cost >= settings.MONTHLY_AI_BUDGET_USD:
-        raise RuntimeError(
+        raise BudgetExhausted(
             f"Presupuesto mensual de IA alcanzado ({month_cost:.2f} USD)"
         )
     image_bytes = await db.descargar_original_privado(
         ingestion["storage_bucket"], ingestion["storage_path"]
     )
     user_id = int(ingestion["telegram_user_id"])
-    client = Mistral(api_key=settings.MISTRAL_API_KEY)
+    client = mistral_client()
     content_type = str(ingestion.get("content_type") or "image/jpeg")
     classification_task = asyncio.create_task(_classify(image_bytes, client, content_type))
     # La foto original no cambia entre intentos, así que su OCR tampoco: repetir
@@ -1156,11 +1190,12 @@ async def process_ingestion(ingestion_id: str, *, attempt: int = 1) -> Candidate
     if reviews:
         await db.reemplazar_revisiones_abiertas(ingestion_id, reviews)
     status = "needs_review" if reviews else "extracted"
-    await db.actualizar_ingestion(
+    # Merge en la base de datos: `ingestion` se leyó al empezar y, mientras se
+    # procesaba, el handler ha apuntado el mensaje del acuse en la misma fila.
+    # Reescribir el objeto entero lo borraba.
+    await db.fusionar_metadata_ingestion(
         ingestion_id,
-        status=status,
-        metadata={
-            **(ingestion.get("metadata") or {}),
+        {
             "candidate_artifact_id": candidate_artifact["id"],
             "provider": model.proveedor_nombre,
             "number": model.numero_albaran,
@@ -1169,6 +1204,7 @@ async def process_ingestion(ingestion_id: str, *, attempt: int = 1) -> Candidate
             "review_count": len(reviews),
             "classification": classification.raw,
         },
+        status=status,
     )
     await db.registrar_evento_auditoria(
         "ingestion.extracted", ingestion_id=ingestion_id,
@@ -1217,39 +1253,6 @@ async def confirm_candidate(
         extraction_artifact_id=artifact_id,
     )
     return result
-
-
-def format_candidate_summary(result: CandidateResult) -> str:
-    header = result.candidate["header"]
-    lines = result.candidate["lines"]
-    total = header.get("total")
-    total_text = f"{float(total):.2f}€".replace(".", ",") if total is not None else "sin total"
-    reasons = sorted({
-        issue.code for issue in result.validation.issues if issue.severity != "info"
-    })
-    hard_issues = [
-        issue for issue in result.validation.issues
-        if issue.severity not in ("warning", "info")
-    ]
-    text = [
-        f"Albarán extraído — {header.get('proveedor_nombre') or 'proveedor desconocido'}",
-        f"{len(lines)} líneas | {total_text}",
-    ]
-    if result.probable_duplicate:
-        text.append("Posible duplicado: necesito que compares ambos documentos.")
-    if hard_issues:
-        text.append(f"Revisión necesaria: {len(hard_issues)} comprobaciones que debes corregir.")
-        text.append("Usa /revisar para abrir la lista y confirmar o corregir cada campo.")
-    elif reasons:
-        text.append("Todo cuadra, no hace falta que corrijas nada.")
-        text.append("Usa /revisar para comprobar la foto y confirmar con un toque.")
-    elif result.needs_review:
-        text.append("Todas las validaciones automáticas han pasado; falta la confirmación de un propietario.")
-    else:
-        text.append("Todas las validaciones automáticas han pasado.")
-    text.extend(notas_informativas(lines))
-    text.append(f"Referencia: {result.ingestion_id[:8]}")
-    return "\n".join(text)
 
 
 def _eur(value: Any, decimals: int = 2) -> str:

@@ -72,6 +72,9 @@ def check_supabase() -> None:
         "/rpc/retry_ingestion_v1",
         "/rpc/dashboard_snapshot_v1",
         "/rpc/resolve_ingestion_reference_v1", "/rpc/resolve_albaran_reference_v1",
+        "/rpc/decidir_alias_producto_v1", "/rpc/reopen_albaran_v1",
+        "/rpc/reap_expired_jobs_v1", "/rpc/resolve_open_reviews_v1",
+        "/rpc/merge_ingestion_metadata_v1", "/rpc/operational_counts_v1",
     }
     missing = sorted(required - paths)
     if missing:

@@ -61,13 +61,21 @@ def _money_equal(left: Decimal, right: Decimal, *, line_count: int = 1) -> bool:
     return abs(left - right) <= tolerance
 
 
+LINE_TOLERANCE_CAP = Decimal("0.50")
+
+
 def _line_amount_tolerance(amount: Decimal) -> Decimal:
     # En productos vendidos por peso (kg), el proveedor suele calcular tarifa,
     # descuento y neto con más decimales de los que imprime, y el importe final
     # arrastra ese redondeo. Un margen fijo de 3 céntimos genera falsos
     # descuadres en albaranes de carnicería/charcutería; toleramos además un
     # 0,5% del importe de la línea (nunca menos de los 3 céntimos de base).
-    return max(CENT * 3, (amount * Decimal("0.005")).quantize(CENT, rounding=ROUND_HALF_UP))
+    #
+    # Pero el 0,5 % sin tope dejaba pasar 5 € en una línea de 1.000 €: un dígito
+    # mal leído por el OCR (996 por 1.000) se confirmaba sin aviso. El redondeo
+    # por peso nunca llega a medio euro; a partir de ahí es un error de lectura.
+    proportional = (amount * Decimal("0.005")).quantize(CENT, rounding=ROUND_HALF_UP)
+    return min(max(CENT * 3, proportional), LINE_TOLERANCE_CAP)
 
 
 def _get(obj: Any, name: str, default: Any = None) -> Any:
