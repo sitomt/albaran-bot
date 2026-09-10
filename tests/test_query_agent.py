@@ -187,8 +187,12 @@ async def test_el_presupuesto_mensual_bloquea_antes_de_llamar(entorno, monkeypat
     async def tope():
         return qe.settings.MONTHLY_AI_BUDGET_USD
     monkeypatch.setattr(qe.db, "coste_ai_mes_actual", tope)
-    texto = await qe.consultar("hola")
-    assert "Presupuesto" in texto and entorno["llamadas_modelo"] == []
+    # El operador ve el motivo real; el restaurante, solo que hay mantenimiento.
+    assert "Presupuesto" in await qe.consultar("hola", es_operador=True)
+    del_restaurante = await qe.consultar("hola")
+    assert del_restaurante == qe._PAUSA_MANTENIMIENTO
+    assert "presupuesto" not in del_restaurante.lower() and "IA" not in del_restaurante
+    assert entorno["llamadas_modelo"] == []
 
 
 @pytest.mark.asyncio

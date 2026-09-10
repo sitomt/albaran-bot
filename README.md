@@ -142,9 +142,13 @@ no-root, read-only, sin capabilities y con límites de CPU, memoria y procesos.
   el mismo original, sin volver a subir la fotografía.
 - `/reintentar REFERENCIA`: reprocesa un fallo conservando el original.
 - `/estado`: cola.
-- `/metricas`: confirmados, fallidos, revisiones y coste mensual.
-- `/costes`: snapshot actualizable con coste de hoy/mes por operación y modelo,
-  llamadas, páginas OCR, tokens de entrada/salida, últimas llamadas y costes fijos.
+- `/metricas` y `/costes`: **solo para el operador del servicio**
+  (`TELEGRAM_OPERATOR_USERS`, o `TELEGRAM_ADMIN_CHAT_ID` si no se declara).
+  Estado operativo y consumo de IA de hoy y del mes por operación y modelo, con
+  llamadas, páginas OCR, tokens y costes fijos. Para los dueños del restaurante
+  esos comandos no existen: no aparecen en el menú, responden «no conozco ese
+  comando», el asesor no menciona el gasto de IA y, si el presupuesto mensual se
+  agota, solo ven un aviso de mantenimiento.
 - `/feedback texto`: observación general persistente para el operador.
 - `/feedback REFERENCIA texto`: observación asociada al documento para poder
   investigar el OCR, candidato y decisiones exactas.
@@ -161,7 +165,8 @@ configuración falla al arrancar si se intenta activar allí.
 Cada respuesta facturable se registra inmediatamente en el ledger append-only
 `ai_usage_events`: OCR, clasificación visual, extracción, cada vuelta del asesor de
 compras, informes y categorización de productos. Si Supabase no está disponible, el evento se guarda con `fsync` en
-el volumen persistente de runtime y `/costes` lo incluye hasta reconciliarlo. Los
+el volumen persistente de runtime y el `/costes` del operador lo incluye hasta
+reconciliarlo. Los
 costes fijos no se pueden inferir de una llamada API; se declaran
 como `HOSTING_MONTHLY_COST_USD`, `SUPABASE_MONTHLY_COST_USD` y
 `OTHER_MONTHLY_COST_USD` y se muestran separados del consumo medido.

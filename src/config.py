@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     TELEGRAM_BOT_TOKEN: str = ""
     TELEGRAM_ADMIN_CHAT_ID: str = ""
     TELEGRAM_ALLOWED_USERS: str = ""
+    # Quién puede ver el consumo de IA y las métricas técnicas. Es el operador
+    # del servicio, no los dueños del restaurante: ellos nunca ven ese gasto.
+    # Vacío = se usa TELEGRAM_ADMIN_CHAT_ID si es un id de usuario.
+    TELEGRAM_OPERATOR_USERS: str = ""
     CUSTOMER_NIFS: str = ""
     ENVIRONMENT: str = "development"
     STORAGE_BUCKET: str = "albaranes"
@@ -69,6 +73,20 @@ class Settings(BaseSettings):
         """Lista de IDs autorizados, validada al construir Settings."""
         return [int(uid.strip()) for uid in self.TELEGRAM_ALLOWED_USERS.split(",")]
 
+    @property
+    def operator_users(self) -> list[int]:
+        """IDs que pueden consultar costes de IA y métricas técnicas.
+
+        Si no se declara ninguno se usa el chat del administrador, que es donde
+        ya llegan las alertas. Si tampoco lo hay, nadie ve los costes: es
+        preferible que falte el dato a que lo vea un dueño del restaurante.
+        """
+        crudos = self.TELEGRAM_OPERATOR_USERS or self.TELEGRAM_ADMIN_CHAT_ID
+        return [
+            int(parte.strip()) for parte in str(crudos).split(",")
+            if parte.strip().isdigit() and int(parte.strip()) > 0
+        ]
+
     @model_validator(mode="after")
     def validate_required_keys(self) -> "Settings":
         required = ["MISTRAL_API_KEY", "SUPABASE_URL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_ALLOWED_USERS"]
@@ -96,6 +114,14 @@ class Settings(BaseSettings):
             raise ValueError(
                 "TELEGRAM_ALLOWED_USERS debe contener uno o más IDs numéricos positivos "
                 "separados por comas. El acceso abierto no está permitido."
+            )
+
+        raw_operators = [
+            part.strip() for part in (self.TELEGRAM_OPERATOR_USERS or "").split(",") if part.strip()
+        ]
+        if any(not part.isdigit() or int(part) <= 0 for part in raw_operators):
+            raise ValueError(
+                "TELEGRAM_OPERATOR_USERS debe contener IDs numéricos positivos separados por comas"
             )
 
         if self.ENVIRONMENT.lower() not in {"development", "test", "staging", "production"}:

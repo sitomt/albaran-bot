@@ -51,6 +51,8 @@ class ToolError(Exception):
 class ToolContext:
     user_id: int | None = None
     hoy: date = field(default_factory=date.today)
+    # El consumo de IA es un dato del operador del servicio, no del restaurante.
+    es_operador: bool = False
 
 
 # ── Saneado y validación ──────────────────────────────────────────────────────
@@ -558,9 +560,11 @@ async def estado_operativo(args: dict, ctx: ToolContext) -> dict:
         "fotos_fallidas": int(ingestions.get("failed", 0)),
         "revision_mas_antigua_horas": metricas.get("oldest_review_hours"),
         "ultimos_5_albaranes_de_cualquier_proveedor": recientes,
-        "coste_ia_mes_usd": round(_num(metricas.get("monthly_ai_cost_usd")), 4),
         "como_revisar": "el dueño puede escribir /revisar REFERENCIA o /detalle REFERENCIA",
     }
+    # El consumo de IA no se expone aquí para nadie: el operador lo consulta con
+    # /costes, que da la cifra exacta. Así ninguna respuesta del chat puede
+    # filtrarlo por mucho que se insista en la pregunta.
     return {"datos": datos}
 
 
@@ -645,7 +649,7 @@ TOOLS: list[dict] = [
     }},
     {"type": "function", "function": {
         "name": "estado_operativo",
-        "description": "Estado del sistema: albaranes pendientes de revisar (con referencia y motivo), fotos en cola o fallidas, los 5 últimos albaranes registrados de cualquier proveedor y coste de la IA este mes. Para '¿tengo algo pendiente?', '¿cuánto cuesta la IA?'. NO sirve para buscar el último albarán de un proveedor concreto: para eso usa albaranes con proveedor y limit 1.",
+        "description": "Estado del sistema: albaranes pendientes de revisar (con referencia y motivo), fotos en cola o fallidas y los 5 últimos albaranes registrados de cualquier proveedor. Para '¿tengo algo pendiente?', '¿queda alguna foto por procesar?'. NO sirve para buscar el último albarán de un proveedor concreto: para eso usa albaranes con proveedor y limit 1.",
         "parameters": {"type": "object", "properties": {}},
     }},
 ]

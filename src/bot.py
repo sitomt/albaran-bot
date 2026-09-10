@@ -14,7 +14,14 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 
 import pytz
-from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, InputFile, Update
+from telegram import (
+    BotCommand,
+    BotCommandScopeChat,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    InputFile,
+    Update,
+)
 from telegram.constants import ChatAction
 from telegram.ext import (
     Application,
@@ -67,6 +74,22 @@ def _usuario_autorizado(update: Update) -> bool:
     return bool(update.effective_user and update.effective_user.id in settings.allowed_users)
 
 
+def _es_operador(update: Update) -> bool:
+    """Quien opera el servicio (tú), no los dueños del restaurante.
+
+    El gasto de IA es un asunto del proveedor del servicio: los dueños ven sus
+    compras, nunca lo que cuesta procesarlas.
+    """
+    return bool(
+        update.effective_user and update.effective_user.id in settings.operator_users
+    )
+
+
+async def _solo_operador(update: Update) -> None:
+    """Un comando técnico no existe para quien no lo opera."""
+    await update.message.reply_text("No conozco ese comando. Escribe /ayuda para ver qué puedo hacer.")
+
+
 async def _rechazar(update: Update) -> None:
     await update.message.reply_text("No tienes acceso a este sistema.")
     logger.warning("Acceso denegado a user_id=%s username=%s", update.effective_user.id, update.effective_user.username)
@@ -93,8 +116,6 @@ Mándame fotos de albaranes para registrarlos. Y pregúntame lo que quieras sobr
 /anular — Archivar un albarán confirmado incorrecto
 /reintentar — Reprocesar un documento fallido
 /estado — Cola de procesamiento
-/metricas — Estado operativo y coste mensual
-/costes — Desglose en tiempo real de todos los consumos
 /feedback [REFERENCIA] texto — Enviar una observación general o sobre un documento
 """
 
@@ -460,6 +481,9 @@ async def cmd_metricas(update: Update, context: CallbackContext) -> None:
     if not _usuario_autorizado(update):
         await _rechazar(update)
         return
+    if not _es_operador(update):
+        await _solo_operador(update)
+        return
     try:
         metrics = await db.metricas_operativas()
         ing = metrics["ingestions"]
@@ -578,6 +602,9 @@ def _format_cost_report(report: dict) -> str:
 async def cmd_costes(update: Update, context: CallbackContext) -> None:
     if not _usuario_autorizado(update):
         await _rechazar(update)
+        return
+    if not _es_operador(update):
+        await _solo_operador(update)
         return
     try:
         report = await db.desglose_costes_ai()
@@ -996,6 +1023,8 @@ async def handle_callback(update: Update, context: CallbackContext) -> None:
         return
     chat_id = update.effective_chat.id
     if query.data == "cost:refresh":
+        if not _es_operador(update):
+            return
         try:
             report = await db.desglose_costes_ai()
             markup = InlineKeyboardMarkup([[
@@ -1295,7 +1324,7 @@ async def handle_text(update: Update, context: CallbackContext) -> None:
         interpretacion: dict = {}
         respuesta = await consultar(
             texto, historial=historial, user_id=update.effective_user.id,
-            contexto_salida=interpretacion,
+            contexto_salida=interpretacion, es_operador=_es_operador(update),
         )
         await update.message.reply_text(respuesta[:4000])
         # Se guarda el turno (también las aclaraciones) salvo que fuera un
@@ -1385,7 +1414,7 @@ async def post_init(application: Application) -> None:
     reconciled_costs = await db.reconciliar_spool_costes()
     if reconciled_costs:
         logger.info("Reconciliados %s eventos pendientes de coste de IA", reconciled_costs)
-    await application.bot.set_my_commands([
+    comandos_del_restaurante = [
         BotCommand("start", "Inicio y comandos"),
         BotCommand("manual", "Registrar un albarán a mano"),
         BotCommand("revisiones", "Documentos que esperan revisión"),
@@ -1393,11 +1422,25 @@ async def post_init(application: Application) -> None:
         BotCommand("detalle", "Ver un albarán"),
         BotCommand("corregir", "Corregir un candidato"),
         BotCommand("estado", "Estado de la cola"),
-        BotCommand("costes", "Costes en tiempo real"),
         BotCommand("categoria", "Cambiar la familia de un producto"),
         BotCommand("feedback", "Feedback general o de un documento"),
         BotCommand("ayuda", "Ayuda y ejemplos"),
-    ])
+    ]
+    await application.bot.set_my_commands(comandos_del_restaurante)
+    # El menú del operador añade lo técnico. Va por chat, así que en el teclado
+    # de los dueños ni siquiera aparece que existan estos comandos.
+    for operador in settings.operator_users:
+        try:
+            await application.bot.set_my_commands(
+                comandos_del_restaurante + [
+                    BotCommand("metricas", "Estado operativo y coste de IA"),
+                    BotCommand("costes", "Consumo de IA en tiempo real"),
+                ],
+                scope=BotCommandScopeChat(chat_id=operador),
+            )
+        except Exception:
+            # Si el operador aún no ha escrito al bot, Telegram rechaza el scope.
+            logger.warning("No se pudo fijar el menú de operador para %s", operador)
     # Las fichas de catálogo anteriores a esta versión no tienen familia.
     application.create_task(categorias.categorizar_pendientes())
     # Application conserva y espera esta tarea durante el apagado. Así una
