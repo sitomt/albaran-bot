@@ -119,9 +119,28 @@ async def test_el_worker_ocioso_barre_como_mucho_una_vez_por_minuto(monkeypatch)
     monkeypatch.setattr(queue_manager.db, "reclamar_siguiente_job",
                         AsyncMock(side_effect=[None, None, None, asyncio.CancelledError()]))
     monkeypatch.setattr(queue_manager.asyncio, "sleep", AsyncMock())
-    queue_manager._ultimo_barrido = 0.0
+    queue_manager._ultimo_barrido = queue_manager._SIN_BARRIDO
     with pytest.raises(asyncio.CancelledError):
         await queue_manager.durable_worker(SimpleNamespace(), "w")
+    barrido.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_el_primer_barrido_no_depende_de_cuanto_lleve_encendida_la_maquina(monkeypatch):
+    """time.monotonic() cuenta desde el arranque del sistema. Con un reloj que
+    marque pocos segundos (contenedor recién levantado), el primer barrido tiene
+    que ocurrir igual: si no, los jobs huérfanos esperan un minuto de más y el
+    test que lo vigila falla o pasa según la máquina."""
+    barrido = AsyncMock(return_value=[])
+    monkeypatch.setattr(queue_manager.db, "barrer_jobs_huerfanos", barrido)
+    monkeypatch.setattr(queue_manager.time, "monotonic", lambda: 3.0)
+    queue_manager._ultimo_barrido = queue_manager._SIN_BARRIDO
+
+    await queue_manager._barrer_si_toca(SimpleNamespace())
+    barrido.assert_awaited_once()
+
+    # Y el segundo, dentro del minuto, no se repite.
+    await queue_manager._barrer_si_toca(SimpleNamespace())
     barrido.assert_awaited_once()
 
 

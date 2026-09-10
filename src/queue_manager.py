@@ -72,7 +72,11 @@ _BUDGET_WAIT_SECONDS = 3600.0
 # último intento muere sin cerrarse (el contenedor se reinicia, el lease se
 # pierde); hasta ese barrido la persona ve «leyendo…» sin fin.
 _REAP_INTERVAL_SECONDS = 60.0
-_ultimo_barrido = 0.0
+# «Nunca se ha barrido». No vale 0.0: time.monotonic() cuenta desde el arranque
+# de la máquina, así que en un contenedor recién levantado 0.0 está a menos de
+# un minuto del presente y el primer barrido se saltaría.
+_SIN_BARRIDO = float("-inf")
+_ultimo_barrido = _SIN_BARRIDO
 
 
 class LeaseLostError(RuntimeError):
