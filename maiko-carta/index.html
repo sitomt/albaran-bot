@@ -105,11 +105,13 @@ footer p{max-width:620px;margin:8px auto}
 .dot.live{background:#6fcf97;box-shadow:0 0 0 4px rgba(111,207,151,.18)}
 
 /* DIALOG */
-dialog{border:0;border-top:1px solid var(--gold);background:var(--bg2);color:var(--ivory);padding:0 0 env(safe-area-inset-bottom);max-width:100%;width:100%;max-height:90svh;overflow:auto;margin:auto 0 0;overscroll-behavior:contain}
+dialog{border:1px solid rgba(200,169,106,.55);background:var(--bg2);color:var(--ivory);padding:0;width:calc(100% - 28px);max-width:520px;max-height:86svh;overflow:auto;margin:auto;overscroll-behavior:contain;border-radius:4px;box-shadow:0 30px 80px rgba(0,0,0,.7)}
+dialog:focus,dialog *:focus:not(:focus-visible){outline:none}
+html:has(dialog[open]){overflow:hidden}
 dialog::backdrop{background:rgba(5,4,3,.82);backdrop-filter:blur(4px)}
 dialog[open]{animation:pop .35s ease}
-@keyframes pop{from{opacity:0;transform:translateY(40px)}}
-.x{position:absolute;top:10px;right:10px;width:44px;height:44px;display:grid;place-items:center;background:rgba(10,9,8,.7);border:1px solid var(--line);z-index:2;font-size:22px;color:var(--ivory)}
+@keyframes pop{from{opacity:0;transform:translateY(14px) scale(.97)}}
+.x{position:sticky;float:right;top:10px;margin:10px 10px -54px 0;width:44px;height:44px;display:grid;place-items:center;background:rgba(10,9,8,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid rgba(243,236,223,.35);border-radius:50%;z-index:3;font-size:24px;line-height:1;color:var(--ivory)}
 .d-ph{aspect-ratio:16/10;background:linear-gradient(135deg,#1c1813,#0f0d0b);position:relative;overflow:hidden}
 .d-ph img{width:100%;height:100%;object-fit:cover}
 .d-ph i{position:absolute;left:12px;bottom:10px;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:#d9cfbd;background:rgba(10,9,8,.6);padding:4px 8px;font-style:normal}
@@ -118,6 +120,8 @@ dialog[open]{animation:pop .35s ease}
 .d-b p{color:var(--mute);margin:0 0 18px}
 .d-pr{display:flex;gap:26px;flex-wrap:wrap;margin:6px 0 20px}
 .d-pr .price{text-align:left;font-size:32px}
+.d-pr .price .two{display:inline-block;vertical-align:top;margin:0 30px 0 0}
+.d-pr .price .two+.two{margin-top:0}
 .chp{display:flex;flex-wrap:wrap;gap:8px}
 .chp span{border:1px solid var(--line);padding:6px 12px;font-size:12px;letter-spacing:.06em;color:var(--ivory)}
 .d-b h4{font-size:11px;letter-spacing:.25em;text-transform:uppercase;color:var(--gold);margin:0 0 10px;font-weight:400}
@@ -159,7 +163,7 @@ dialog[open]{animation:pop .35s ease}
  .opts{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
  .d-ph{aspect-ratio:4/3}
  .d-b{padding:26px 28px 30px}
- dialog{max-width:560px;margin:auto;border:1px solid var(--gold);max-height:92svh}
+ dialog{max-width:560px;max-height:90svh}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}.reveal{opacity:1;transform:none}}
 </style>
@@ -193,7 +197,7 @@ dialog[open]{animation:pop .35s ease}
 <footer>
   <div class="lg">MAIKO</div>
   <p>Precios con impuestos incluidos. Imágenes ilustrativas: la presentación final de cada plato puede variar.</p>
-  <p>Si tiene alguna alergia o intolerancia, avise a nuestro equipo antes de pedir. La información de alérgenos es orientativa.</p>
+  <p>Si tiene alguna alergia o intolerancia, avise a nuestro equipo antes de pedir. La información de alérgenos es orientativa. * Pendiente de confirmar por cocina.</p>
   <button class="sync" id="bSync"><span class="dot" id="dot"></span><span id="syncTxt">Carta</span></button>
 </footer>
 
@@ -250,6 +254,19 @@ const dec=h=>{const t=document.createElement('textarea');t.innerHTML=h;return t.
 const plain=h=>dec(String(h||'').replace(/<[^>]+>/g,'')).trim();
 
 /* ---------- normalizar producto Glop/WooCommerce ---------- */
+const INF=[
+ ['pescado',/at[uú]n|toro|salm[oó]n|\bsake\b|caballa|m[uú]jol|hamachi|lubina|corvina|pescado|bonito|anguila|unagi|ikura|tobiko|akami|moriawase|sashimi singular|wakame/i],
+ ['moluscos',/vieira|ostra|erizo|\buni\b|calamar|pulpo/i],
+ ['crustaceos',/carabinero|gamb|langostino|cangrejo|snow crab|bogavante|cigala|shell crab/i],
+ ['huevos',/huevo|codorniz|mayonesa|tempura|yakimeshi/i],
+ ['lacteos',/queso|helado|mousse|nata\b|crema de queso/i],
+ ['gluten',/tempur|panko|\bbao\b|gyoza|croqueta|cerveza|estrella|galleta|bizcocho|mochi|yakimeshi/i],
+ ['soja',/yakimeshi|teriyaki/i],
+ ['frustos-secos',/almendra|pistacho|avellana/i]
+];
+function infer(cat,txt,have){
+  if(cat==='MENUS')return[];
+  const out=[];for(const [s,re] of INF)if(re.test(txt)&&!have.includes(s))out.push(s);return out}
 function norm(p,idx){
   const pr=p.prices||{};const m=Math.pow(10,pr.currency_minor_unit??2);
   let lo=+pr.price/m,hi=null;
@@ -270,7 +287,8 @@ function norm(p,idx){
   const full=raw+' '+(p.name||'');
   let img=null;for(const [re,i] of FEAT)if(re.test(full)){img=i;break}
   if(cat==='MENUS'&&img==null)img=17;
-  return{id:p.id,idx:ORDER.indexOf(p.id)>=0?ORDER.indexOf(p.id):9999+idx,num,name,desc:d?sentence(d):'',pcs,p2,lo,hi,cat,alg:(p.tags||[]).map(t=>t.slug||''),stock:p.is_in_stock!==false,img,key:strip(name+' '+d)}
+  const decl=(p.tags||[]).map(t=>t.slug||'');const inf=infer(cat,strip(raw+' '+d),decl);
+  return{id:p.id,idx:ORDER.indexOf(p.id)>=0?ORDER.indexOf(p.id):9999+idx,num,name,desc:d?sentence(d):'',pcs,p2,lo,hi,cat,alg:[...decl,...inf],inf,stock:p.is_in_stock!==false,img,key:strip(name+' '+d)}
 }
 
 let ITEMS=[],SRC='snapshot',STAMP=SNAP_DATE;
@@ -284,7 +302,7 @@ function priceHTML(it){
   if(it.hi!=null)return `<em>desde</em>${eur(it.lo)}${eu}`;
   return `${eur(it.lo)}${eu}`;
 }
-function metaLine(it){const a=it.alg.map(s=>ALG[s]||s).filter(Boolean).map(s=>s.toLowerCase());const parts=[];if(it.pcs&&!it.p2)parts.push(it.pcs+' piezas');if(a.length)parts.push('Contiene: '+a.join(' · '));return parts.length?`<span class="meta">${esc(parts.join('  ·  '))}</span>`:''}
+function metaLine(it){const a=it.alg.filter(s=>ALG[s]).map(s=>ALG[s].toLowerCase()+(it.inf.includes(s)?'*':''));const parts=[];if(it.pcs&&!it.p2)parts.push(it.pcs+' piezas');if(a.length)parts.push('Contiene: '+a.join(' · '));return parts.length?`<span class="meta">${esc(parts.join('  ·  '))}</span>`:''}
 function algLine(it){const a=it.alg.map(s=>ALG[s]||s).filter(Boolean);return a.length?`<span class="alg">Contiene: ${esc(a.join(' · ').toLowerCase())}</span>`:''}
 
 /* ---------- render ---------- */
@@ -338,14 +356,14 @@ const dlg=document.getElementById('dlg');
 function openItem(id){
   const it=ITEMS.find(i=>i.id==id);if(!it)return;
   const c=CATS.find(c=>c.k===it.cat)||CATS[0];const im=it.img!=null?it.img:c.i;
-  const a=it.alg.map(s=>ALG[s]||s);
+  const a=it.alg.filter(s=>ALG[s]).map(s=>ALG[s]+(it.inf.includes(s)?'*':''));const hasInf=it.inf.length>0;
   dlg.innerHTML=`<button class="x" aria-label="Cerrar" data-close>×</button>
   <div class="d-ph"><img data-i="${im}" alt="" onerror="this.remove()"><i>Imagen ilustrativa</i></div>
   <div class="d-b"><h3>${esc(it.name)}</h3>${it.desc?`<p>${esc(it.desc)}</p>`:''}${it.pcs&&!it.p2?`<p>${it.pcs} piezas</p>`:''}
   <div class="d-pr"><div class="price">${priceHTML(it)}</div></div>
-  ${a.length?`<h4>Alérgenos declarados</h4><div class="chp">${a.map(x=>`<span>${esc(x)}</span>`).join('')}</div>`:`<div class="note">Alérgenos: consulte a nuestro equipo.</div>`}
+  ${a.length?`<h4>Alérgenos</h4><div class="chp">${a.map(x=>`<span>${esc(x)}</span>`).join('')}</div>${hasInf?'<div class="note">* Pendiente de confirmar por cocina.</div>':''}`:(it.cat==='MENUS'?'<div class="note">El menú incluye varios platos: indique sus alergias o intolerancias a nuestro equipo y le prepararemos una versión adaptada.</div>':'<div class="note">Sin alérgenos declarados.</div>')}
   ${it.stock?'':'<div class="note">Temporalmente agotado.</div>'}</div>`;
-  hydrate(dlg);dlg.showModal();
+  hydrate(dlg);dlg.showModal();document.activeElement&&document.activeElement.blur&&document.activeElement.blur();
 }
 app.addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(b)openItem(b.dataset.id)});
 document.addEventListener('click',e=>{
