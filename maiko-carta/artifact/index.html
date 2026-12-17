@@ -104,6 +104,7 @@ main{max-width:1240px;margin:0 auto;padding:0 16px 40px}
 footer{overflow:hidden;border-top:1px solid var(--line);text-align:center;padding:56px 22px calc(56px + env(safe-area-inset-bottom));color:var(--mute);font-size:13px}
 footer .lg{font-family:var(--serif);font-size:30px;letter-spacing:.34em;color:var(--ivory);margin-bottom:14px}
 footer p{max-width:620px;margin:8px auto}
+footer .demo+.demo{border:0;padding-top:0;margin-top:8px;color:#b9ad97}
 footer .demo{color:var(--gold2);font-size:12px;letter-spacing:.04em;border-top:1px solid var(--line);padding-top:14px;margin-top:20px}
 .sync{max-width:100%;text-align:left;display:inline-flex;align-items:center;gap:9px;margin-top:20px;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--gold2);border:1px solid var(--line);padding:10px 16px;min-height:44px}
 .dot{width:7px;height:7px;border-radius:50%;background:#7d745f}
@@ -208,6 +209,7 @@ dialog[open]{animation:pop .35s ease}
   <p>Precios con impuestos incluidos. Imágenes ilustrativas: la presentación final de cada plato puede variar.</p>
   <p>Si tiene alguna alergia o intolerancia, avise a nuestro equipo antes de pedir.</p>
   <p class="demo">Propuesta de carta digital · versión de demostración. Descripciones y alérgenos de ejemplo, pendientes de validación por cocina.</p>
+  <p class="demo">Material confidencial propiedad de Good People Consulting, S.L. Prohibida su copia, reproducción o cesión a terceros sin autorización escrita. Disponible hasta el 31/12/2026.</p>
   <button class="sync" id="bSync"><span class="dot" id="dot"></span><span id="syncTxt">Carta</span></button>
 </footer>
 
@@ -216,7 +218,14 @@ dialog[open]{animation:pop .35s ease}
 <dialog id="sdlg" aria-label="Sincronización con el TPV"></dialog>
 <div class="toast" id="toast" role="status"></div>
 
+<div id="exp" hidden style="position:fixed;inset:0;z-index:100;background:#0a0908;display:none;place-items:center;text-align:center;padding:28px">
+  <div><p class="kanji" lang="ja" style="font-family:'Shippori Mincho',serif;color:#c8a96a;letter-spacing:.5em">舞妓</p>
+  <h2 style="font-family:'Cormorant Garamond',serif;font-weight:500;font-size:38px;margin:10px 0">Esta propuesta ha caducado</h2>
+  <p style="color:#b0a696;max-width:420px;margin:0 auto">El enlace de esta demostración estaba disponible hasta el 31 de diciembre de 2026. Si desea volver a verla, escriba a hola@thegoodpeople.es.</p></div></div>
 <script>
+const EXPIRES=new Date('2026-12-31T23:59:59+01:00');
+const EXPIRED=Date.now()>EXPIRES;
+if(EXPIRED){document.getElementById('exp').hidden=false;document.getElementById('exp').style.display='grid';document.documentElement.style.overflow='hidden'}
 const IMGS=["img/00.webp", "img/01.webp", "img/02.webp", "img/03.webp", "img/04.webp", "img/05.webp", "img/06.webp", "img/07.webp", "img/08.webp", "img/09.webp", "img/10.webp", "img/11.webp", "img/12.webp", "img/13.webp", "img/14.webp", "img/15.webp", "img/16.webp", "img/17.webp", "img/18.webp", "img/19.webp"];
 const hydrate=root=>root.querySelectorAll('img[data-i]').forEach(im=>{im.src=IMGS[im.dataset.i];im.removeAttribute('data-i')});
 document.getElementById('heroImg').src=IMGS[3];
@@ -440,7 +449,8 @@ document.getElementById('bSync').onclick=()=>{
   };
 };
 
-load(SNAPSHOT);render();setSync();live();
+load(SNAPSHOT);render();setSync();
+if(EXPIRED){app.innerHTML='';chips.innerHTML='';document.querySelector('.hero').style.display='none';document.querySelector('footer').style.display='none'}else live();
 </script>
 </body>
 </html>
