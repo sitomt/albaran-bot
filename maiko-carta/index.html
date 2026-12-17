@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>MAIKO · Carta</title>
+<title>MAIKO · Propuesta de carta digital</title>
 <meta name="theme-color" content="#0a0908">
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -31,6 +31,9 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 .rule{width:64px;height:1px;background:var(--gold);margin:30px auto}
 .cta{display:inline-block;border:1px solid var(--gold);color:var(--gold2);padding:15px 34px;font-size:12px;letter-spacing:.3em;text-transform:uppercase;text-decoration:none;transition:.3s}
 .cta:hover{background:var(--gold);color:var(--bg)}
+.try{list-style:none;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:34px auto 0;padding:0;max-width:430px}
+.try li{border:1px solid var(--line);background:rgba(10,9,8,.55);padding:8px 14px;font-size:12px;letter-spacing:.06em;color:var(--ivory)}
+.tag-demo{margin:22px 0 0!important;font-size:11px!important;letter-spacing:.3em!important;color:#c8bda9!important}
 .scroll{position:absolute;bottom:26px;left:50%;width:1px;height:46px;background:linear-gradient(var(--gold),transparent)}
 
 /* BAR */
@@ -100,6 +103,7 @@ main{max-width:1240px;margin:0 auto;padding:0 16px 40px}
 footer{overflow:hidden;border-top:1px solid var(--line);text-align:center;padding:56px 22px calc(56px + env(safe-area-inset-bottom));color:var(--mute);font-size:13px}
 footer .lg{font-family:var(--serif);font-size:30px;letter-spacing:.34em;color:var(--ivory);margin-bottom:14px}
 footer p{max-width:620px;margin:8px auto}
+footer .demo{color:var(--gold2);font-size:12px;letter-spacing:.04em;border-top:1px solid var(--line);padding-top:14px;margin-top:20px}
 .sync{max-width:100%;text-align:left;display:inline-flex;align-items:center;gap:9px;margin-top:20px;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--gold2);border:1px solid var(--line);padding:10px 16px;min-height:44px}
 .dot{width:7px;height:7px;border-radius:50%;background:#7d745f}
 .dot.live{background:#6fcf97;box-shadow:0 0 0 4px rgba(111,207,151,.18)}
@@ -178,6 +182,10 @@ dialog[open]{animation:pop .35s ease}
     <p>Cocina japonesa · Carta</p>
     <div class="rule"></div>
     <a class="cta" href="#carta">Descubrir la carta</a>
+    <ul class="try" aria-label="Qué puede probar">
+      <li>Toque cualquier plato</li><li>Busque «wagyu» o «trufa»</li><li>Filtre por alérgenos</li><li>Pulse «Sincronizada» al final</li>
+    </ul>
+    <p class="tag-demo">Propuesta de carta digital · Demo</p>
   </div>
   <span class="scroll" aria-hidden="true"></span>
 </header>
@@ -197,7 +205,8 @@ dialog[open]{animation:pop .35s ease}
 <footer>
   <div class="lg">MAIKO</div>
   <p>Precios con impuestos incluidos. Imágenes ilustrativas: la presentación final de cada plato puede variar.</p>
-  <p>Si tiene alguna alergia o intolerancia, avise a nuestro equipo antes de pedir. La información de alérgenos es orientativa. * Pendiente de confirmar por cocina.</p>
+  <p>Si tiene alguna alergia o intolerancia, avise a nuestro equipo antes de pedir.</p>
+  <p class="demo">Propuesta de carta digital · versión de demostración. Descripciones y alérgenos de ejemplo, pendientes de validación por cocina.</p>
   <button class="sync" id="bSync"><span class="dot" id="dot"></span><span id="syncTxt">Carta</span></button>
 </footer>
 
@@ -237,6 +246,7 @@ const FEAT=[
 ];
 const ALG={'gluten':'Gluten','huevos':'Huevo','mostaza':'Mostaza','pescado':'Pescado','soja':'Soja','lacteos':'Lácteos','frustos-secos':'Frutos secos','crustaceos':'Crustáceos','sesamo':'Sésamo','cacahuetes':'Cacahuetes','dioxido-de-azufre-y-sulfitos':'Sulfitos','moluscos':'Moluscos','apio':'Apio'};
 const FIX=[[/\batun\b/g,'atún'],[/\bturron\b/g,'turrón'],[/\bpure\b/g,'puré'],[/\bsalmon\b/g,'salmón'],[/\bgambon\b/g,'gambón'],[/\bte (verde|matcha)/g,'té $1'],[/\blimon\b/g,'limón'],[/\bplatano\b/g,'plátano'],[/\bcheff?\b/g,'chef'],[/\bjarepe[ñn]o\b/g,'jalapeño'],[/\becurtida\b/g,'encurtida'],[/\bcordoniz\b/g,'codorniz'],[/\bviera\b/g,'vieira'],[/\bvieria\b/g,'vieira'],[/\bhamcachi\b/g,'hamachi'],[/\bpasion\b/g,'pasión'],[/\bmaracuya\b/g,'maracuyá'],[/\biberico\b/g,'ibérico'],[/\bmenu\b/g,'menú'],[/\bdegustacion\b/g,'degustación'],[/\bmujol\b/g,'mújol'],[/\bbogavante\b/g,'bogavante'],[/\bnigiri\b/g,'nigiri'],[/\bniguri\b/g,'nigiri'],[/\bajo\b/g,'ajo'],[/\bsegun\b/g,'según'],[/\bvaria\b/g,'varía'],[/\bresaltado\b/g,'resaltado'],[/\bcremoso\b/g,'cremoso']];
+const DESC={"953": "Un recorrido por la cocina de Maiko: entrantes, sashimi, nigiri, un plato caliente y postre, a elección del chef. Por persona.", "952": "La experiencia más completa de la casa: producto premium como wagyu A5 y toro, en una secuencia pensada por el chef. Por persona.", "666": "Láminas de atún cortadas al momento, con wasabi fresco, daikon y shiso.", "669": "Ventresca de atún de textura sedosa, cortada al momento, con wasabi fresco y daikon.", "672": "Láminas de salmón fresco, suaves y mantecosas, con wasabi y daikon.", "675": "Láminas de caballa de sabor intenso, con jengibre y cebolleta.", "678": "Láminas de mújol de sabor suave y delicado, con wasabi y daikon.", "681": "Hamachi de carne mantecosa y sabor limpio, con un toque cítrico.", "684": "Láminas finas de lubina de sabor delicado, con un toque de limón.", "690": "Vieira cortada en láminas, dulce y delicada, con una nota cítrica.", "693": "Surtido del chef con los mejores cortes del día.", "975": "Atún picado a cuchillo con aliño suave de soja y mostaza, servido sobre una base crujiente.", "934": "Tartar de atún con aroma de trufa y sésamo tostado.", "1014": "Corvina marinada en un aliño cítrico y soja, a nuestro estilo.", "753": "Atún sellado por fuera y crudo por dentro, con salsa ponzu y sésamo.", "752": "Salmón sellado a la llama con un aliño cítrico y sésamo.", "894": "Dos piezas de lujo: wagyu A5 y toro sellados a la llama, con salsa suave.", "755": "Wagyu A5 sellado a la llama, de infiltración extraordinaria, con sal en escamas y salsa suave.", "813": "Caballa marinada con salsa ponzu cítrica.", "1073": "Atún sobre arroz de sushi templado, con láminas de trufa.", "696": "Atún sobre arroz de sushi templado, con un toque de wasabi.", "699": "Atún con foie gras sellado a la llama sobre arroz de sushi.", "876": "Atún con salsa kimchi ligeramente picante sobre arroz de sushi.", "697": "Ventresca de atún sobre arroz de sushi, de textura sedosa.", "842": "Toro con foie gras sellado a la llama sobre arroz de sushi.", "800": "Toro con láminas de trufa sobre arroz de sushi.", "700": "Salmón fresco sobre arroz de sushi templado.", "707": "Salmón con salsa kimchi ligeramente picante sobre arroz de sushi.", "803": "Salmón con trufa y un hilo de soja sobre arroz de sushi.", "875": "Salmón con hoja de aojiso, fresca y aromática.", "706": "Vieira sobre arroz de sushi, dulce y delicada.", "708": "Vieira con salsa kimchi suave sobre arroz de sushi.", "703": "Hamachi mantecoso sobre arroz de sushi templado.", "709": "Hamachi con aojiso fresco y un toque de soja.", "702": "Mújol de sabor suave sobre arroz de sushi.", "704": "Lubina delicada sobre arroz de sushi, con un toque cítrico.", "701": "Caballa de sabor intenso sobre arroz de sushi, con jengibre.", "846": "Gamba roja cruda sobre arroz de sushi, dulce y marina.", "710": "Wagyu A5 sellado a la llama sobre arroz de sushi, con sal en escamas.", "1065": "Wagyu A5 con foie gras sobre arroz de sushi: untuoso y profundo.", "712": "Rollitos finos de atún y arroz de sushi envueltos en alga nori.", "713": "Rollitos finos de salmón y arroz de sushi envueltos en alga nori.", "714": "Rollitos finos de pepino crujiente.", "715": "Rollitos finos de aguacate cremoso.", "906": "Atún picado con cebolleta en rollitos finos, con sésamo.", "756": "Caldo de miso con tofu, alga wakame y cebolleta.", "649": "Ensalada de alga wakame aliñada con sésamo.", "757": "Vainas de soja tiernas al vapor, con sal en escamas.", "758": "Empanadillas japonesas de cerdo, doradas a la plancha.", "650": "Empanadillas de gambón y panceta, doradas a la plancha.", "807": "Empanadillas de atún, doradas a la plancha.", "759": "Surtido de tempura de pescado, marisco y verduras, ligera y crujiente.", "760": "Langostinos en tempura ligera y crujiente, con salsa para mojar.", "663": "Pan bao al vapor relleno de pato lacado, pepino y salsa hoisin.", "661": "Solomillo sellado y laminado, con trufa y un toque de wasabi.", "808": "Cangrejo de concha blanda, crujiente por fuera y tierno por dentro.", "1001": "Arroz salteado al wok con huevo, verduras y soja.", "644": "Tarta fina de toque cítrico y base crujiente.", "645": "Chocolate en varias texturas, para los amantes del cacao.", "658": "Mochi de chocolate, suave y elástico.", "659": "Mochi de coco, suave y elástico.", "660": "Mochi de mango y fruta de la pasión, suave y elástico.", "806": "Mochi de té verde matcha, suave y elástico.", "873": "Sorbete fresco de mandarina y maracuyá, con un toque de cava.", "874": "Sorbete de yuzu con un toque de cava.", "1076": "Agua mineral natural.", "1080": "Agua mineral con gas.", "1078": "Cerveza japonesa, ligera y refrescante.", "1079": "Cerveza sin alcohol.", "1077": "Copa de Estrella Levante, bien fría.", "1075": "Refrescos variados."};
 const SMALL=new Set(['de','del','y','con','al','a','la','el','en','e']);
 
 /* ---------- utilidades ---------- */
@@ -262,11 +272,14 @@ const INF=[
  ['lacteos',/queso|helado|mousse|nata\b|crema de queso/i],
  ['gluten',/tempur|panko|\bbao\b|gyoza|croqueta|cerveza|estrella|galleta|bizcocho|mochi|yakimeshi/i],
  ['soja',/yakimeshi|teriyaki/i],
+ ['dioxido-de-azufre-y-sulfitos',/\bcava\b/i],
  ['frustos-secos',/almendra|pistacho|avellana/i]
 ];
+const SUSHI=new Set(['SASHIMI','TARTAR /TATAKI /CEVICHE','NIGIRI','MAKI','TEMAKI','FUTOMAKI','URAMAKI','URAMAKI SINGULAR MAIKO']);
+const SES=new Set(['URAMAKI','URAMAKI SINGULAR MAIKO','FUTOMAKI','TEMAKI']);
 function infer(cat,txt,have){
   if(cat==='MENUS')return[];
-  const out=[];for(const [s,re] of INF)if(re.test(txt)&&!have.includes(s))out.push(s);return out}
+  const out=[];if(SUSHI.has(cat)&&!have.includes('soja'))out.push('soja');if(SES.has(cat)&&!have.includes('sesamo'))out.push('sesamo');for(const [s,re] of INF)if(re.test(txt)&&!have.includes(s))out.push(s);return out}
 function norm(p,idx){
   const pr=p.prices||{};const m=Math.pow(10,pr.currency_minor_unit??2);
   let lo=+pr.price/m,hi=null;
@@ -288,7 +301,7 @@ function norm(p,idx){
   let img=null;for(const [re,i] of FEAT)if(re.test(full)){img=i;break}
   if(cat==='MENUS'&&img==null)img=17;
   const decl=(p.tags||[]).map(t=>t.slug||'');const inf=infer(cat,strip(raw+' '+d),decl);
-  return{id:p.id,idx:ORDER.indexOf(p.id)>=0?ORDER.indexOf(p.id):9999+idx,num,name,desc:d?sentence(d):'',pcs,p2,lo,hi,cat,alg:[...decl,...inf],inf,stock:p.is_in_stock!==false,img,key:strip(name+' '+d)}
+  return{id:p.id,idx:ORDER.indexOf(p.id)>=0?ORDER.indexOf(p.id):9999+idx,num,name,desc:d?sentence(d):(DESC[p.id]||''),pcs,p2,lo,hi,cat,alg:[...decl,...inf],inf,stock:p.is_in_stock!==false,img,key:strip(name+' '+d)}
 }
 
 let ITEMS=[],SRC='snapshot',STAMP=SNAP_DATE;
@@ -302,7 +315,7 @@ function priceHTML(it){
   if(it.hi!=null)return `<em>desde</em>${eur(it.lo)}${eu}`;
   return `${eur(it.lo)}${eu}`;
 }
-function metaLine(it){const a=it.alg.filter(s=>ALG[s]).map(s=>ALG[s].toLowerCase()+(it.inf.includes(s)?'*':''));const parts=[];if(it.pcs&&!it.p2)parts.push(it.pcs+' piezas');if(a.length)parts.push('Contiene: '+a.join(' · '));return parts.length?`<span class="meta">${esc(parts.join('  ·  '))}</span>`:''}
+function metaLine(it){const a=it.alg.filter(s=>ALG[s]).map(s=>ALG[s].toLowerCase());const parts=[];if(it.pcs&&!it.p2)parts.push(it.pcs+' piezas');if(a.length)parts.push('Contiene: '+a.join(' · '));return parts.length?`<span class="meta">${esc(parts.join('  ·  '))}</span>`:''}
 function algLine(it){const a=it.alg.map(s=>ALG[s]||s).filter(Boolean);return a.length?`<span class="alg">Contiene: ${esc(a.join(' · ').toLowerCase())}</span>`:''}
 
 /* ---------- render ---------- */
@@ -356,7 +369,7 @@ const dlg=document.getElementById('dlg');
 function openItem(id){
   const it=ITEMS.find(i=>i.id==id);if(!it)return;
   const c=CATS.find(c=>c.k===it.cat)||CATS[0];const im=it.img!=null?it.img:c.i;
-  const a=it.alg.filter(s=>ALG[s]).map(s=>ALG[s]+(it.inf.includes(s)?'*':''));const hasInf=it.inf.length>0;
+  const a=it.alg.filter(s=>ALG[s]).map(s=>ALG[s]);const hasInf=false;
   dlg.innerHTML=`<button class="x" aria-label="Cerrar" data-close>×</button>
   <div class="d-ph"><img data-i="${im}" alt="" onerror="this.remove()"><i>Imagen ilustrativa</i></div>
   <div class="d-b"><h3>${esc(it.name)}</h3>${it.desc?`<p>${esc(it.desc)}</p>`:''}${it.pcs&&!it.p2?`<p>${it.pcs} piezas</p>`:''}
