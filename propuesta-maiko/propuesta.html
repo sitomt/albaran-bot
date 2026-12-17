@@ -1,29 +1,29 @@
 <!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Propuesta MAIKO · Good People</title>
-<style>
-:root{--brand:#1f3a34;--accent:#b08d57;--ink:#1c1c1c;--mute:#6b6b6b}
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet"><style>
+:root{--brand:#FF7A59;--accent:#C2410C;--ink:#1A1414;--mute:#6B5A52;--surface:#FBF6F2;--card:#FFFBF8;--line:#F0DDD2}
 @page{size:A4;margin:0}
-*{box-sizing:border-box}body{margin:0;font:10.5pt/1.5 "Helvetica Neue",Arial,sans-serif;color:var(--ink)}
-.pg{width:210mm;height:297mm;padding:18mm 20mm 20mm;position:relative;page-break-after:always;overflow:hidden}
-.hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:1.5px solid var(--brand);padding-bottom:6mm;margin-bottom:9mm}
-.logo{font:600 17pt Georgia,serif;color:var(--brand);letter-spacing:.02em}.logo small{display:block;font:7pt Arial;letter-spacing:.25em;color:var(--accent);text-transform:uppercase;margin-top:1mm}
+*{box-sizing:border-box}body{margin:0;font:10.5pt/1.5 "DM Sans",Arial,sans-serif;color:var(--ink)}
+.pg{background:var(--surface);width:210mm;height:297mm;padding:18mm 20mm 20mm;position:relative;page-break-after:always;overflow:hidden}
+.hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:1.5px solid var(--ink);padding-bottom:6mm;margin-bottom:9mm}
+.logo{display:flex;align-items:center;gap:3mm;font:700 15pt "Bricolage Grotesque",Arial,sans-serif;color:var(--ink)}.logo img{width:12mm;height:12mm;border-radius:2.4mm}.logo small{display:block;font:500 7pt "DM Sans";letter-spacing:.2em;color:var(--mute);text-transform:uppercase}
 .meta{text-align:right;font-size:8pt;color:var(--mute)}
-h1{font:400 26pt Georgia,serif;color:var(--brand);margin:0 0 3mm;line-height:1.15}
-h2{font:400 15pt Georgia,serif;color:var(--brand);margin:5mm 0 2mm;border-left:3px solid var(--accent);padding-left:3mm}
+h1{font:700 30pt "Bricolage Grotesque",Arial,sans-serif;color:var(--ink);margin:0 0 3mm;line-height:1.15}
+h2{font:700 15pt "Bricolage Grotesque",Arial,sans-serif;color:var(--ink);margin:5mm 0 2mm;padding-left:0}h2:after{content:"";display:block;width:12mm;height:1.2mm;background:var(--brand);border-radius:1mm;margin-top:1.5mm}
 p{margin:0 0 2.5mm}.mute{color:var(--mute)}
-.badge{display:inline-block;border:1px solid var(--accent);color:var(--accent);padding:1.2mm 3mm;font-size:7.5pt;letter-spacing:.15em;text-transform:uppercase;margin-bottom:5mm}
+.badge{display:inline-block;background:var(--brand);color:var(--ink);font-weight:700;border-radius:99px;padding:1.4mm 4mm;font-size:7.5pt;letter-spacing:.15em;text-transform:uppercase;margin-bottom:5mm}
 .shots{display:flex;gap:4mm;margin:5mm 0}.shots img{width:38mm;border-radius:4mm;border:1px solid #ccc}
-.link{background:var(--brand);color:#fff;padding:5mm 6mm;margin:5mm 0}.link b{font-size:12pt;display:block;margin:1mm 0;color:#f0e3c8;word-break:break-all}
+.link{background:var(--ink);color:#FBF6F2;padding:5mm 6mm;margin:5mm 0;border-radius:6mm}.link b{font:700 13pt "Bricolage Grotesque";display:block;margin:1mm 0;color:#FF8A65;word-break:break-all}
 ul{margin:0 0 3mm;padding-left:5mm}li{margin-bottom:1.2mm}
-table{width:100%;border-collapse:collapse;margin:3mm 0}td,th{padding:1.8mm 2mm;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}th{font-size:8pt;text-transform:uppercase;letter-spacing:.1em;color:var(--mute)}
-td.r,th.r{text-align:right;white-space:nowrap}tr.tot td{border-top:2px solid var(--brand);font-weight:700;border-bottom:0}
+table{width:100%;border-collapse:collapse;margin:3mm 0}td,th{padding:1.8mm 2mm;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{font-size:8pt;text-transform:uppercase;letter-spacing:.1em;color:var(--mute)}
+td.r,th.r{text-align:right;white-space:nowrap}tr.tot td{border-top:2px solid var(--ink);font-weight:700;border-bottom:0}
 .note{font-size:8.5pt;color:var(--mute)}
-.box{border:1px solid #ccc;padding:4mm 5mm;margin:4mm 0;background:#faf8f4;font-size:9.5pt}
+.box{border:1px solid var(--line);border-radius:5mm;padding:4mm 5mm;margin:4mm 0;background:var(--card);font-size:9.5pt}
 .sig{display:flex;gap:10mm;margin-top:10mm}.sig div{flex:1;border-top:1px solid #333;padding-top:2mm;font-size:8.5pt;height:22mm}
 .ft{position:absolute;left:20mm;right:20mm;bottom:9mm;font-size:7pt;color:var(--mute);border-top:1px solid #ddd;padding-top:2mm;display:flex;justify-content:space-between}
 </style></head><body>
 
 <section class="pg">
-<div class="hd"><div class="logo">Good People<small>Consulting</small></div><div class="meta">Propuesta comercial<br>Diciembre 2026 · Válida hasta el 31/12/2026</div></div>
+<div class="hd"><div class="logo"><img src="gp-logo.png"><div>Good People<small>Consulting</small></div></div><div class="meta">Propuesta comercial<br>Diciembre 2026 · Válida hasta el 31/12/2026</div></div>
 <div class="badge">Confidencial · Uso exclusivo del destinatario</div>
 <h1>Carta digital MAIKO,<br>conectada a su TPV</h1>
 <p class="mute">Preparada para: <b>[NOMBRE LEGAL DE MAIKO]</b> · A la atención de <b>[NOMBRE DEL PROPIETARIO]</b></p>
@@ -39,7 +39,7 @@ td.r,th.r{text-align:right;white-space:nowrap}tr.tot td{border-top:2px solid var
 </section>
 
 <section class="pg">
-<div class="hd"><div class="logo">Good People<small>Consulting</small></div><div class="meta">Propuesta MAIKO</div></div>
+<div class="hd"><div class="logo"><img src="gp-logo.png"><div>Good People<small>Consulting</small></div></div><div class="meta">Propuesta MAIKO</div></div>
 <h2>Cómo se conecta con Glop</h2>
 <ul><li>Leemos <b>únicamente el catálogo público</b> de la carta: platos, descripciones, precios, categorías y disponibilidad.</li>
 <li><b>No accedemos</b> a ventas, clientes, pedidos ni datos de facturación.</li>
@@ -64,7 +64,7 @@ td.r,th.r{text-align:right;white-space:nowrap}tr.tot td{border-top:2px solid var
 </section>
 
 <section class="pg">
-<div class="hd"><div class="logo">Good People<small>Consulting</small></div><div class="meta">Propuesta MAIKO</div></div>
+<div class="hd"><div class="logo"><img src="gp-logo.png"><div>Good People<small>Consulting</small></div></div><div class="meta">Propuesta MAIKO</div></div>
 <h2>Confidencialidad y propiedad</h2>
 <div class="box">Este documento, la demo enlazada y todo su contenido (diseño, código, textos, imágenes, estructura y funcionamiento) son <b>propiedad de Good People Consulting, S.L.</b> y se facilitan al destinatario <b>exclusivamente para evaluar esta propuesta</b>.<br><br>
 Queda prohibido copiar, reproducir, modificar, reutilizar, ceder o compartir con terceros cualquier parte de ellos, así como replicar la solución o encargarla a otro proveedor a partir de este material, sin autorización escrita de Good People Consulting, S.L. El acceso a la demo caduca el 31/12/2026.<br><br>
