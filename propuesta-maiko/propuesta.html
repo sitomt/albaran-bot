@@ -20,61 +20,89 @@ td.r,th.r{text-align:right;white-space:nowrap}tr.tot td{border-top:2px solid var
 .box{border:1px solid var(--line);border-radius:5mm;padding:4mm 5mm;margin:4mm 0;background:var(--card);font-size:9.5pt}
 .sig{display:flex;gap:10mm;margin-top:10mm}.sig div{flex:1;border-top:1px solid #333;padding-top:2mm;font-size:8.5pt;height:22mm}
 .ft{position:absolute;left:20mm;right:20mm;bottom:9mm;font-size:7pt;color:var(--mute);border-top:1px solid #ddd;padding-top:2mm;display:flex;justify-content:space-between}
+.cmp td,.cmp th{font-size:9.5pt}.cmp th.hi,.cmp td.hi{background:#FFEDE4}.cmp th.hi{color:var(--ink)}
+.cmp td.c,.cmp th.c{text-align:center;width:26mm}.yes{color:var(--accent);font-weight:700}.no{color:#b9aaa2}
+.price2{display:flex;gap:5mm;margin:4mm 0}.price2>div{flex:1;border:1px solid var(--line);border-radius:5mm;padding:4mm 5mm;background:var(--card)}
+.price2 .rec{background:var(--ink);color:#FBF6F2;border-color:var(--ink)}.price2 b{display:block;font:700 22pt "Bricolage Grotesque";line-height:1.1;margin:1mm 0}
+.price2 .rec b{color:#FF8A65}.price2 small{font-size:8.5pt;opacity:.8}.price2 .pill{display:inline-block;background:var(--brand);color:var(--ink);border-radius:99px;padding:.6mm 3mm;font-size:7pt;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.steps{display:flex;gap:4mm;margin:3mm 0}.steps>div{flex:1;border:1px solid var(--line);border-radius:5mm;padding:3mm 4mm;background:var(--card);font-size:9.5pt}
+.steps .n{display:inline-grid;place-items:center;width:8mm;height:8mm;border-radius:99px;background:var(--brand);color:var(--ink);font-weight:700;margin-bottom:2mm}
+.choice{margin:2mm 0 0;font-size:10pt}.choice span{display:inline-block;margin-right:8mm}.choice i{display:inline-block;width:3.6mm;height:3.6mm;border:1px solid var(--ink);margin-right:2mm;vertical-align:-.5mm}
 </style></head><body>
 
 <section class="pg">
 <div class="hd"><div class="logo"><img src="gp-logo.png"><div>Good People<small>Consulting</small></div></div><div class="meta">Propuesta comercial<br>Diciembre 2026 · Válida hasta el 31/12/2026</div></div>
 <div class="badge">Confidencial · Uso exclusivo del destinatario</div>
-<h1>Carta digital MAIKO,<br>conectada a su TPV</h1>
+<h1>Una carta a la altura<br>de MAIKO</h1>
 <p class="mute">Preparada para: <b>MAIKO</b> · A la atención de <b>Liu</b></p>
 <h2>El resumen</h2>
 <p>Hemos notado que la carta digital actual no refleja el alto estándar ni el lujo que transmiten el restaurante, su cocina y cada detalle de la casa. Por eso proponemos una carta digital de lujo, pensada primero para el móvil, que <b>se actualiza sola</b> cuando se cambia un plato o un precio en Glop.</p>
-<ul><li>Diseño de alta gama, con fotografía en cada familia de platos y fichas de detalle.</li>
-<li>Alérgenos visibles en cada plato y filtro por alérgenos para el comensal.</li>
-<li>Buscador, navegación por categorías y carga rápida.</li>
-<li>Cambios del TPV reflejados en la web sin intervención manual.</li></ul>
+<p>El objetivo es sencillo: que el cliente vea la carta con la misma calidad con la que ve el local, que encuentre rápido lo que busca y que su equipo no tenga que volver a tocarla.</p>
 <div class="shots"><img src="shots/1-portada.jpg"><img src="shots/2-categoria.jpg"><img src="shots/3-lista.jpg"><img src="shots/4-ficha.jpg"></div>
 <div class="link">Demo navegable · pulse para abrirla (mejor desde el móvil)<a href="https://gp-demo-be8b9682.vercel.app" style="color:inherit;text-decoration:none"><b>gp-demo-be8b9682.vercel.app ↗</b></a><span style="font-size:8.5pt;opacity:.8">Disponible hasta el 31/12/2026. Pasada esa fecha el enlace dejará de mostrar contenido.</span></div>
-<div class="ft"><span>Good People Consulting, S.L. · NIF B05862859</span><span>1/3</span></div>
+<div class="ft"><span>Good People Consulting, S.L. · NIF B05862859</span><span>1/4</span></div>
 </section>
 
 <section class="pg">
 <div class="hd"><div class="logo"><img src="gp-logo.png"><div>Good People<small>Consulting</small></div></div><div class="meta">Propuesta MAIKO</div></div>
+<h2>Carta impresa o carta en el móvil</h2>
+<p>Una carta impresa de lujo es una pieza bonita, pero cada cambio de precio o de plato obliga a reimprimirla. La carta digital puede tener el mismo nivel de diseño y no envejece.</p>
+<table class="cmp"><tr><th></th><th>Carta impresa de lujo</th><th>Carta digital MAIKO</th></tr>
+<tr><td><b>Cambiar un precio o un plato</b></td><td>Rediseñar y reimprimir</td><td>Se cambia en Glop y aparece solo</td></tr>
+<tr><td><b>Idiomas</b></td><td>Una edición por idioma</td><td>Se abre en el idioma del móvil</td></tr>
+<tr><td><b>Alérgenos</b></td><td>Tabla aparte o de memoria</td><td>En cada plato, con filtro</td></tr>
+<tr><td><b>Platos agotados</b></td><td>Se avisa en la mesa</td><td>Se marcan al momento</td></tr>
+<tr><td><b>Desgaste</b></td><td>Se mancha y se estropea</td><td>Siempre como el primer día</td></tr></table>
+<p class="note">Las dos pueden convivir: muchos restaurantes mantienen una carta impresa sencilla y dejan la experiencia completa en el móvil.</p>
 <h2>Cómo se conecta con Glop</h2>
 <ul><li>Leemos <b>únicamente el catálogo público</b> de la carta: platos, descripciones, precios, categorías y disponibilidad.</li>
 <li><b>No accedemos</b> a ventas, clientes, pedidos ni datos de facturación.</li>
-<li>Los cambios hechos en el TPV se reflejan en la carta en unos minutos (la web de Glop publica y nuestra carta consulta cada ~5 min).</li>
+<li>Los cambios hechos en el TPV se reflejan en la carta en unos minutos.</li>
 <li>Si Glop no responde, la carta sigue mostrando la última versión válida: el cliente nunca ve una carta vacía.</li>
 <li>Requiere su autorización por escrito para leer el catálogo de su cuenta.</li></ul>
-<h2>Presupuesto</h2>
-<table><tr><th>Concepto</th><th class="r">Importe (sin IVA)</th></tr>
-<tr><td><b>Alta y desarrollo</b> (pago único)<br><span class="note">Diseño y desarrollo de la carta, integración con Glop, fotografía ilustrativa, puesta en marcha en su dominio, formación al equipo.</span></td><td class="r">1.200,00 €</td></tr>
-<tr><td><b>Suscripción mensual</b><br><span class="note">Alojamiento, mantenimiento, sincronización con Glop, monitorización, soporte y pequeños ajustes de contenido.</span></td><td class="r">59,00 € / mes</td></tr>
-<tr><td>Total primer año (1.200 + 12 × 59)</td><td class="r">1.908,00 €</td></tr>
-<tr><td>IVA 21 %</td><td class="r">400,68 €</td></tr>
-<tr class="tot"><td>Total primer año con IVA</td><td class="r">2.308,68 €</td></tr></table>
-<p><b>Extras opcionales</b> (a presupuestar): sesión fotográfica real de los platos desde 600 €; traducción a otros idiomas; analítica de visitas.</p>
-<h2>Condiciones</h2>
-<ul><li>Pago del alta: 50 % a la firma y 50 % a la entrega. Suscripción por domiciliación mensual.</li>
-<li>Sin permanencia. Baja con 30 días de preaviso.</li>
-<li>Entrega estimada: 10 días laborables desde la firma y el acceso al catálogo.</li>
-<li>Los datos de la carta (platos, precios, marca MAIKO) son de MAIKO.</li></ul>
-<div class="box"><b>Transparencia.</b> Las fotografías de la demo son ilustrativas (generadas digitalmente) y, junto con descripciones y alérgenos no presentes en Glop, <b>están pendientes de validación por su cocina</b> antes de publicar. La integración depende de la disponibilidad del catálogo de Glop.</div>
-<div class="ft"><span>Good People Consulting, S.L. · hola@thegoodpeople.es · +34 641 310 956</span><span>2/3</span></div>
+<div class="ft"><span>Good People Consulting, S.L. · hola@thegoodpeople.es · +34 641 310 956</span><span>2/4</span></div>
 </section>
 
 <section class="pg">
 <div class="hd"><div class="logo"><img src="gp-logo.png"><div>Good People<small>Consulting</small></div></div><div class="meta">Propuesta MAIKO</div></div>
-<h2>También incluido</h2>
-<ul><li><b>Carta en varios idiomas.</b> Se abre sola en el idioma del móvil del cliente (español, inglés o chino), con un selector para cambiarlo.</li>
-<li><b>Informe mensual en su correo.</b> Cada mes recibirá un resumen claro de lo que sus clientes miran y buscan en la carta: los platos que más interés despiertan, lo que buscan y no encuentran (ideas para nuevos platos), los alérgenos que más les preocupan y desde qué países le visitan. Datos reales para decidir la carta, sin cookies y conforme al RGPD.</li></ul>
+<h2>Dos opciones</h2>
+<table class="cmp"><tr><th></th><th class="c">Esencial</th><th class="c hi">Completa</th></tr>
+<tr><td>Carta de lujo en el móvil, sincronizada con Glop</td><td class="c"><span class="yes">✓</span></td><td class="c hi"><span class="yes">✓</span></td></tr>
+<tr><td>Alérgenos en cada plato, buscador y filtro</td><td class="c"><span class="yes">✓</span></td><td class="c hi"><span class="yes">✓</span></td></tr>
+<tr><td>Inglés y chino automáticos según el móvil del cliente</td><td class="c"><span class="no">—</span></td><td class="c hi"><span class="yes">✓</span></td></tr>
+<tr><td>Botón de reservar mesa (se oculta al abrirla desde la mesa)</td><td class="c"><span class="no">—</span></td><td class="c hi"><span class="yes">✓</span></td></tr>
+<tr><td>Funciona sin wifi una vez abierta</td><td class="c"><span class="no">—</span></td><td class="c hi"><span class="yes">✓</span></td></tr>
+<tr><td>Opción de letra grande</td><td class="c"><span class="no">—</span></td><td class="c hi"><span class="yes">✓</span></td></tr>
+<tr><td>Informe mensual en su correo: platos más vistos, lo que buscan y no encuentran, alérgenos y países</td><td class="c"><span class="no">—</span></td><td class="c hi"><span class="yes">✓</span></td></tr>
+<tr><td>QR para cada mesa con el diseño de MAIKO</td><td class="c"><span class="no">—</span></td><td class="c hi"><span class="yes">✓</span></td></tr>
+<tr><td>Respuesta de soporte</td><td class="c">72 h</td><td class="c hi"><b>24 h laborables</b></td></tr></table>
+<div class="price2"><div><span class="pill" style="background:var(--line)">Esencial</span><b>49 €/mes</b><small>+ alta de 1.200 € · primer año 1.788 € + IVA</small></div>
+<div class="rec"><span class="pill">Recomendada · Completa</span><b>59 €/mes</b><small>+ alta de 1.200 € · primer año 1.908 € + IVA</small></div></div>
+<p><b>El primer mes, a prueba.</b> Si en el primer mes la carta no le convence, no paga la cuota de ese mes.</p>
+<p class="note">El alta incluye diseño y desarrollo de la carta, integración con Glop, puesta en marcha en su dominio y formación al equipo. La cuota incluye alojamiento, mantenimiento, sincronización con Glop, soporte y pequeños ajustes de contenido. Precios sin IVA (21 %).</p>
+<p><b>Opcional:</b> sesión de fotografía real de los platos, desde 600 €.</p>
+<h2>Condiciones</h2>
+<ul><li>Alta: 50 % a la firma y 50 % a la entrega. Cuota por domiciliación mensual.</li>
+<li>Sin permanencia. Baja con 30 días de preaviso.</li>
+<li>Los datos de la carta (platos, precios, marca MAIKO) son de MAIKO.</li></ul>
+<div class="ft"><span>Good People Consulting, S.L. · hola@thegoodpeople.es · +34 641 310 956</span><span>3/4</span></div>
+</section>
+
+<section class="pg">
+<div class="hd"><div class="logo"><img src="gp-logo.png"><div>Good People<small>Consulting</small></div></div><div class="meta">Propuesta MAIKO</div></div>
+<h2>Próximos pasos</h2>
+<div class="steps"><div><span class="n">1</span><br><b>Firma</b><br>Elige la opción y nos autoriza a leer el catálogo de Glop.</div>
+<div><span class="n">2</span><br><b>Validación</b><br>Su cocina revisa descripciones y alérgenos. Si quiere, hacemos la sesión de fotos.</div>
+<div><span class="n">3</span><br><b>Carta online</b><br>En 10 días laborables, en su dominio y con los QR listos.</div></div>
+<div class="box"><b>Transparencia.</b> Las fotografías de la demo son ilustrativas (generadas digitalmente). Las descripciones, alérgenos y traducciones que no vienen de Glop <b>se validan con su cocina</b> antes de publicar. La información de alérgenos es responsabilidad del restaurante.</div>
 <h2>Confidencialidad y propiedad</h2>
 <div class="box">Este documento, la demo enlazada y todo su contenido (diseño, código, textos, imágenes, estructura y funcionamiento) son <b>propiedad de Good People Consulting, S.L.</b> y se facilitan al destinatario <b>exclusivamente para evaluar esta propuesta</b>.<br><br>
 Queda prohibido copiar, reproducir, modificar, reutilizar, ceder o compartir con terceros cualquier parte de ellos, así como replicar la solución o encargarla a otro proveedor a partir de este material, sin autorización escrita de Good People Consulting, S.L. El acceso a la demo caduca el 31/12/2026.<br><br>
 Los datos propios del restaurante (carta, precios, marca) siguen siendo de su titular.</div>
 <h2>Aceptación</h2>
 <p>Con su firma, MAIKO acepta el presupuesto y las condiciones anteriores y autoriza la lectura del catálogo público de su carta en Glop.</p>
+<p class="choice"><span><i></i>Esencial · 49 €/mes</span><span><i></i>Completa · 59 €/mes</span></p>
 <div class="sig"><div>Por MAIKO · Liu<br><span class="mute">Firma y fecha</span></div><div>Por Good People Consulting, S.L.<br><span class="mute">Fecha</span></div></div>
-<p class="note" style="margin-top:12mm">Good People Consulting, S.L. · NIF B05862859 · C/ Basilio Antonio Cobarro, 26, 4º C, 30820 Alcantarilla (Murcia) · hola@thegoodpeople.es</p>
-<div class="ft"><span>Material confidencial · Prohibida su copia o cesión</span><span>3/3</span></div>
+<p class="note" style="margin-top:4mm">Good People Consulting, S.L. · NIF B05862859 · C/ Basilio Antonio Cobarro, 26, 4º C, 30820 Alcantarilla (Murcia) · hola@thegoodpeople.es</p>
+<div class="ft"><span>Material confidencial · Prohibida su copia o cesión</span><span>4/4</span></div>
 </section></body></html>
